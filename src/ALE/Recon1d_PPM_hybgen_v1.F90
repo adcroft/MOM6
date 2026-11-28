@@ -50,10 +50,22 @@ contains
   !> Not reflection symmetric because, to reproduce PPM_HYBGEN, f() at x=1/2, and average()
   !! over intervals centered on x=1/2, use the form based on the right edge value
   procedure, nopass :: claims_reflection => claim_is_unsupported
+  !> The fewest cells in a column that PPM_hybgen_v1 can be used for, which is two
+  procedure, nopass :: min_cells => two_cells
 
 end type PPM_hybgen_v1
 
 contains
+
+!> Returns 2, the fewest cells that the hybgen edge-value estimates can use
+!!
+!! The old-style PPM_HYBGEN scheme only uses this reconstruction for five or more cells, because
+!! build_reconstructions_1d() falls back to PLM or PPM_H4 for fewer, as does new_recon1d().
+integer function two_cells()
+
+  two_cells = 2
+
+end function two_cells
 
 !> Calculate a 1D PPM_hybgen_v1 reconstruction based on h(:) and u(:)
 !!

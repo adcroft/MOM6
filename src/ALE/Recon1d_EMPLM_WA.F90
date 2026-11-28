@@ -18,7 +18,7 @@ public EMPLM_WA
 !> Extraplated Monotonic PLM reconstruction of White and Adcroft, 2008
 !!
 !! The source for the methods ultimately used by this class are:
-!! - init()                 -> recon1d_mplm_wa           -> recon1d_plm_cw.init()
+!! - init()                    *locally defined
 !! - reconstruct()             *locally defined
 !! - average()              -> recon1d_mplm_wa           -> recon1d_plm_cw.average()
 !! - f()                    -> recon1d_mplm_wa           -> recon1d_plm_cw.f()
@@ -33,23 +33,32 @@ public EMPLM_WA
 type, extends (MPLM_WA) :: EMPLM_WA
 
 contains
+  !> Implementation of the EMPLM_WA initialization
+  procedure :: init => init
   !> Implementation of the EMPLM_WA reconstruction with boundary extrapolation
   procedure :: reconstruct => reconstruct
   !> Implementation of unit tests for the EMPLM_WA reconstruction
   procedure :: unit_tests => unit_tests
-  !> The fewest cells in a column that EMPLM_WA can be used for, which is three
-  procedure, nopass :: min_cells => three_cells
 
 end type EMPLM_WA
 
 contains
 
-!> Returns 3, the fewest cells that EMPLM_WA can be used for
-integer function three_cells()
+!> Initialize a 1D EMPLM_WA reconstruction for n cells
+subroutine init(this, n, h_neglect, check)
+  class(EMPLM_WA),   intent(out) :: this      !< This reconstruction
+  integer,           intent(in)  :: n         !< Number of cells in this column
+  real, optional,    intent(in)  :: h_neglect !< A negligibly small width used in cell
+                                              !! reconstructions [H]
+  logical, optional, intent(in)  :: check     !< If true, enable some consistency checking
 
-  three_cells = 3
+  call this%MPLM_WA%init( n, h_neglect=h_neglect, check=check )
 
-end function three_cells
+  ! The extrapolated first and last cells are only ordered with their neighbors to within
+  ! round-off, e.g. in a column of two cells, which are both extrapolated
+  this%check_end_cells = .false.
+
+end subroutine init
 
 !> Calculate a 1D PLM reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
@@ -64,9 +73,18 @@ subroutine reconstruct(this, h, u)
   real :: slope_e ! Twice the difference between cell center and neighbor edge value [A]
   real :: hn, hc ! Neighbor and central cell thicknesses adjusted by h_neglect [H]
   real :: u_min, u_max ! Working values for bounding edge values [A]
+  real :: ul_2, ur_nm1 ! The parent's edge values of the neighbors of the first and last cells [A]
 
   ! Use parent (MPLM_WA) reconstruction
   call this%reconstruct_parent(h, u)
+
+  n = this%n
+  if (n == 1) return ! A single cell is PCM
+
+  ! Both boundary cells use the parent's edge values of their neighbors, which are saved before
+  ! either is changed because, for two cells, the neighbor of each is the other boundary cell
+  ul_2 = this%ul(2)
+  ur_nm1 = this%ur(n-1)
 
   ! Fix reconstruction for first cell
   ! Avoid division by zero for vanished cells
@@ -74,11 +92,11 @@ subroutine reconstruct(this, h, u)
   hc = h(1) + this%h_neglect
   edge_h2 = ( u(2) * hc + u(1) * hn ) / ( hn + hc )
   slope_h2 = 2.0 * ( edge_h2 - u(1) )
-  slope_e = 2.0 * ( this%ul(2) - u(1) )
+  slope_e = 2.0 * ( ul_2 - u(1) )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(2) - u(1) )
   edge_h2 = u(1) + 0.5 * slope
-  u_min = min( this%ul(2), u(1) )
-  u_max = max( this%ul(2), u(1) )
+  u_min = min( ul_2, u(1) )
+  u_max = max( ul_2, u(1) )
   this%ur(1) = max( u_min, min( u_max, edge_h2 ) )
   this%ul(1) = u(1) - 0.5 * slope
 ! slope = - PLM_extrapolate_slope( h(2), h(1), this%h_neglect, this%ul(2), u(1) )
@@ -86,17 +104,16 @@ subroutine reconstruct(this, h, u)
 ! this%ur(1) = u(1) + 0.5 * slope
 
   ! Fix reconstruction for last cell
-  n = this%n
   ! Avoid division by zero for vanished cells
   hn = h(n-1) + this%h_neglect
   hc = h(n) + this%h_neglect
   edge_h2 = ( u(n-1) * hc + u(n) * hn ) / ( hn + hc )
   slope_h2 = 2.0 * ( u(n) - edge_h2 )
-  slope_e = 2.0 * ( u(n) - this%ur(n-1) )
+  slope_e = 2.0 * ( u(n) - ur_nm1 )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(n) - u(n-1) )
   edge_h2 = u(n) - 0.5 * slope
-  u_min = min( this%ur(n-1), u(n) )
-  u_max = max( this%ur(n-1), u(n) )
+  u_min = min( ur_nm1, u(n) )
+  u_max = max( ur_nm1, u(n) )
   this%ul(n) = max( u_min, min( u_max, edge_h2 ) )
   this%ur(n) = u(n) + 0.5 * slope
 ! slope = PLM_extrapolate_slope( h(n-1), h(n), this%h_neglect, this%ur(n-1), u(n) )

@@ -43,19 +43,10 @@ contains
   procedure :: reconstruct => reconstruct
   !> Implementation of unit tests for the EPPM_CWK reconstruction
   procedure :: unit_tests => unit_tests
-  !> The fewest cells in a column that EPPM_CWK can be used for, which is three
-  procedure, nopass :: min_cells => three_cells
 
 end type EPPM_CWK
 
 contains
-
-!> Returns 3, the fewest cells that EPPM_CWK can be used for
-integer function three_cells()
-
-  three_cells = 3
-
-end function three_cells
 
 !> Calculate a 1D EPPM_CWK reconstructions based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
@@ -63,19 +54,17 @@ subroutine reconstruct(this, h, u)
   real,            intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
   real,            intent(in)    :: u(*) !< Cell mean values [A]
   ! Local variables
-  real :: dul, dur ! Left and right cell PLM slopes [A]
-  real :: u0, u1, u2 ! Far left, left, and right cell values [A]
-  real :: edge ! Edge value between cell k-1 and k [A]
-  real :: u_min, u_max ! Minimum and maximum value across edge [A]
-  real :: a6 ! Colella and Woodward curvature [A]
-  real :: du ! Difference between edges across cell [A]
-  real :: slp(this%n) ! PLM slope [A]
-  real, parameter :: one_sixth = 1. / 6. ! 1/6 [nondim]
-  integer :: k, n
+  integer :: n
 
   n = this%n
 
   call this%reconstruct_parent( h, u )
+
+  if (n == 1) return ! A single cell is PCM
+  if (n == 2) then ! The interface value of a straight line through the two means
+    this%ur(1) = 0.5 * ( u(1) + u(2) )
+    this%ul(2) = this%ur(1)
+  endif
 
   ! Extrapolate in first cell
   this%ur(1) = this%ul(2) ! Assume ur=ul on right edge
@@ -177,6 +166,21 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   call this%destroy()
   deallocate( um, ul, ur, ull, urr )
+
+  allocate( ul(2), ur(2) )
+  call this%init(2)
+
+  ! Two cells are reconstructed by a straight line through the two means
+  call this%reconstruct( (/1.,1./), (/1.,3./) )
+  do k = 1, 2
+    ul(k) = this%f(k, 0.)
+    ur(k) = this%f(k, 1.)
+  enddo
+  call test%real_arr(2, ul, (/0.,2./), 'Evaluation on left edge, n=2')
+  call test%real_arr(2, ur, (/2.,4./), 'Evaluation on right edge, n=2')
+
+  call this%destroy()
+  deallocate( ul, ur )
 
   unit_tests = test%summarize('EPPM_CWK:unit_tests')
 

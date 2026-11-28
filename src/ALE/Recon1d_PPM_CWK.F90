@@ -65,19 +65,10 @@ contains
   procedure :: init_parent => init
   !> Duplicate interface to reconstruct()
   procedure :: reconstruct_parent => reconstruct
-  !> The fewest cells in a column that PPM_CWK can be used for, which is two
-  procedure, nopass :: min_cells => two_cells
 
 end type PPM_CWK
 
 contains
-
-!> Returns 2, the fewest cells that PPM_CWK can be used for
-integer function two_cells()
-
-  two_cells = 2
-
-end function two_cells
 
 !> Initialize a 1D PPM_CWK reconstruction for n cells
 subroutine init(this, n, h_neglect, check)
@@ -132,8 +123,8 @@ subroutine reconstruct(this, h, u)
   ! Note: this is not conventional but helps retain accuracy near top/bottom
   ! boudaries and reduces the adverse influence of the boudnaries int he interior
   ! reconstructions. The final PPM reconstruction is still bounded to PCM.
-  slp(1) = 2.0 * ( this%PLM%ul(2) - u(1) )
-  slp(n) = 2.0 * ( u(n) - this%PLM%ur(n-1) )
+  slp(1) = 2.0 * ( this%PLM%ul(min(2,n)) - u(1) )
+  slp(n) = 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) )
 
   do K = 2, n ! K=2 is interface between cells 1 and 2
     dul = slp(k-1)
@@ -152,7 +143,7 @@ subroutine reconstruct(this, h, u)
   this%ur(n) = u(n) ! PCM
   this%ul(n) = u(n) ! PCM
 
-  do K = 2, n-1 ! K=2 is interface between cells 1 and 2
+  do k = 2, n-1 ! Loop over interior cells
     u0 = u(k-1)
     u1 = u(k)
     u2 = u(k+1)

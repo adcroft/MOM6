@@ -453,9 +453,9 @@ logical function check_properties(this, verbose, stdout, stderr, label)
   seed(:) = 102030405 ! Repeatable sequences
   call random_seed( put=seed )
 
-  ! Columns have at least four cells, which the PPM_H4 schemes need
+  ! Columns range from the fewest cells the reconstruction can be used for, min_cells(), to 12
   if (this%claims_reflection()) then
-    do n = 4, 12
+    do n = this%min_cells(), 12
       write(n_str,'(i0)') n
       call test%test( test_reflection(this, n, 100, stdout), 'reflection, n='//trim(n_str) )
     enddo
@@ -466,7 +466,7 @@ logical function check_properties(this, verbose, stdout, stderr, label)
     do m = 1, size(h_scale_exp)
       write(n_str,'(i0)') h_scale_exp(m)
       fails = .false.
-      do n = 4, 12
+      do n = this%min_cells(), 12
         if (test_h_scaling(this, n, 20, 2.**h_scale_exp(m), stdout)) fails = .true.
       enddo
       call test%test( fails, 'h scaling by 2**'//trim(n_str) )
@@ -481,7 +481,7 @@ logical function check_properties(this, verbose, stdout, stderr, label)
         u_scale = real(sgn) * 2.**u_scale_exp(m)
         write(n_str,'(i0)') u_scale_exp(m)
         fails = .false.
-        do n = 4, 12
+        do n = this%min_cells(), 12
           if (test_u_scaling(this, n, 20, u_scale, stdout)) fails = .true.
         enddo
         if (sgn == 1) then

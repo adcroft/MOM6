@@ -36,6 +36,7 @@ public PLM_hybgen, testing
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
+!! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - claims_reflection()       *locally bound to recon1d_type.claim_is_unsupported()
 !! - min_cells()            -> recon1d_type.one_cell()
@@ -60,6 +61,8 @@ contains
   procedure :: dfdx => dfdx
   !> Implementation of deallocation for PLM_hybgen
   procedure :: destroy => destroy
+  !> Implementation of setting PCM in indicated cells of the PLM_hybgen reconstruction
+  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of check reconstruction for the PLM_hybgen reconstruction
   procedure :: check_reconstruction => check_reconstruction
   !> Not reflection symmetric because average() uses the one-sided form of PLM_HYBGEN
@@ -280,6 +283,23 @@ subroutine destroy(this)
   deallocate( this%u_mean, this%ul, this%ur, this%slp )
 
 end subroutine destroy
+
+!> Replace the reconstruction with PCM in the cells where PCM_cell is true
+subroutine set_PCM_cells(this, PCM_cell)
+  class(PLM_hybgen), intent(inout) :: this        !< This reconstruction
+  logical,           intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
+  ! Local variables
+  integer :: k
+
+  do k = 1, this%n
+    if (PCM_cell(k)) then
+      this%ul(k) = this%u_mean(k)
+      this%ur(k) = this%u_mean(k)
+      this%slp(k) = 0.
+    endif
+  enddo
+
+end subroutine set_PCM_cells
 
 !> Checks the PLM_hybgen reconstruction for consistency
 logical function check_reconstruction(this, h, u)

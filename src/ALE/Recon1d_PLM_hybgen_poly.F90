@@ -30,6 +30,7 @@ public PLM_hybgen_poly, testing
 !! - check_reconstruction() -> recon1d_plm_hybgen.check_reconstruction()
 !! - unit_tests()           -> recon1d_plm_hybgen.unit_tests() (so reports as "PLM_hybgen:unit_tests")
 !! - destroy()              -> recon1d_plm_hybgen.destroy()
+!! - set_PCM_cells()       -> recon1d_plm_hybgen.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - claims_reflection()    -> recon1d_plm_hybgen -> recon1d_type.claim_is_unsupported()
 !! - min_cells()            -> recon1d_type.one_cell()

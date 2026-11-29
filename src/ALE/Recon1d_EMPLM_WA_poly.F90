@@ -29,6 +29,7 @@ public EMPLM_WA_poly
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.destroy()
+!! - set_PCM_cells()       -> recon1d_mplm_wa_poly.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_mplm_wa_poly.remap_to_sub_grid()
 !! - claims_reflection()    -> recon1d_mplm_wa_poly           -> recon1d_type.claim_is_unsupported()
 !! - min_cells()            -> recon1d_type.one_cell()

@@ -28,10 +28,13 @@ public MPLM_WA_poly, testing
 !! - average()                 *locally defined
 !! - f()                    -> recon1d_mplm_wa   -> recon1d_plm_cw.f()
 !! - dfdx()                 -> recon1d_mplm_wa   -> recon1d_plm_cw.dfdx()
+!! - x()                    -> recon1d_mplm_wa   -> recon1d_plm_cw.x()
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa   -> recon1d_plm_cw.destroy()
 !! - remap_to_sub_grid()       *locally defined
+!! - claims_reflection()       *locally bound to recon1d_type.claim_is_unsupported()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (MPLM_WA) :: MPLM_WA_poly
@@ -94,7 +97,7 @@ subroutine init(this, n, h_neglect, check)
 
 end subroutine init
 
-!> Calculate a 1D MPLM_WA_poly reconstructions based on h(:) and u(:)
+!> Calculate a 1D MPLM_WA_poly reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
   class(MPLM_WA_poly), intent(inout) :: this !< This reconstruction
   real,           intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -118,7 +121,7 @@ subroutine reconstruct(this, h, u)
     slp(k) = PLM_slope_wa(h(k-1), h(k), h(k+1), this%h_neglect, u(k-1), u(k), u(k+1))
   enddo ! end loop on interior cells
 
-  ! Boundary cells use PCM. Extrapolation is handled after monotonization.
+  ! Boundary cells use PCM.
   slp(1) = 0.
   slp(n) = 0.
 
@@ -187,7 +190,7 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
     ! two cell averages spanning the edge.
     PLM_slope_wa = sign( min( abs(sigma_c), 2.*min( u_c - u_min, u_max - u_c ) ), sigma_c )
   else
-    ! Extrema in the mean values require a PCM reconstruction avoid generating
+    ! Extrema in the mean values require a PCM reconstruction to avoid generating
     ! larger extreme values.
     PLM_slope_wa = 0.0
   endif
@@ -199,12 +202,12 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
 
   ! An attempt to avoid inconsistency when the values become unrepresentable.
   ! ### The following 1.E-140 is dimensionally inconsistent. A newer version of
-  ! PLM is progress that will avoid the need for such rounding.
+  ! PLM is in progress that will avoid the need for such rounding.
   if (abs(PLM_slope_wa) < 1.E-140) PLM_slope_wa = 0.
 
 end function PLM_slope_wa
 
-!> Returns a limited PLM slope following Colella and Woodward 1984, in the same
+!> Returns a monotonized PLM slope following White and Adcroft, 2008, in the same
 !! arbitrary units as the input values [A].
 real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   real, intent(in) :: u_l !< Value of left cell in arbitrary units [A]
@@ -266,7 +269,8 @@ real function average(this, k, xa, xb)
 end function average
 
 #ifndef USE_BASE_CLASS_REMAP
-! This block is needed to enable the "bounded"  to test whether the compiler can do better if we have local copies of
+! This block provides a local copy of remap_to_sub_grid() in which the sub-cell averages are bounded by the
+! edge values of each source cell. It also tests whether the compiler can do better if we have local copies of
 ! the remapping functions.
 
 !> Remaps the column to subgrid h_sub
@@ -280,15 +284,15 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, &
                                    u_sub, uh_sub, u02_err)
   class(MPLM_WA_poly), intent(in) :: this !< 1-D reconstruction type
   real,    intent(in)  :: h0(*)  !< Source grid widths (size n0) [H]
-  real,    intent(in)  :: u0(*)  !< Source grid widths (size n0) [H]
+  real,    intent(in)  :: u0(*)  !< Source grid cell means (size n0) [A]
   integer, intent(in)  :: n1      !< Number of cells in target grid
   real,    intent(in)  :: h_sub(*) !< Overlapping sub-cell thicknesses, h_sub [H]
   integer, intent(in)  :: isrc_start(*) !< Index of first sub-cell within each source cell
   integer, intent(in)  :: isrc_end(*) !< Index of last sub-cell within each source cell
   integer, intent(in)  :: isrc_max(*) !< Index of thickest sub-cell within each source cell
   integer, intent(in)  :: isub_src(*) !< Index of source cell for each sub-cell
-  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -315,7 +319,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, &
   enddo
 
   ! Loop over each sub-cell to calculate average/integral values within each sub-cell.
-  ! Uses: h_sub, isub_src, h0_eff
+  ! Uses: h_sub, isub_src, h0, u0
   ! Sets: u_sub, uh_sub
   xa = 0.
   dh0_eff = 0.
@@ -437,17 +441,15 @@ logical function check_reconstruction(this, h, u)
     if ( ( this%u_mean(k) - this%ul(k) ) * ( this%ul(k) - this%u_mean(k-1) ) < 0. ) check_reconstruction = .true.
   enddo
 
-  ! Check bounding of left edges, w.r.t. this cell mean and the previous cell right edge
-  ! Check order of u, ur, ul
-  ! Note that in OM4 implementation, we were not consistent for top and bottom layers due
-  ! extrapolation using cell means rather than edge values
+  ! Check order of u(k), ur(k), ul(k+1) for k=2..n-2, i.e. excluding the edges adjacent
+  ! to the first and last cells
   do K = 2, this%n-2
     if ( ( this%ur(k) - this%u_mean(k) ) * ( this%ul(k+1) - this%ur(k) ) < 0. ) check_reconstruction = .true.
   enddo
 
 end function check_reconstruction
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs MPLM_WA_poly reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(MPLM_WA_poly), intent(inout) :: this    !< This reconstruction
   logical,             intent(in)    :: verbose !< True, if verbose
@@ -489,7 +491,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/0.,2.,0./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 

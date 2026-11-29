@@ -33,11 +33,13 @@ public PLM_CWK, testing
 !! - dfdx()                 -> recon1d_plm_cw.dfdx()
 !! - x()                    -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm_cw.check_reconstruction()
-!! - unit_tests()           -> recon1d_plm_cw.unit_tests()
+!! - unit_tests()           -> recon1d_plm_cw.unit_tests() (so reports as "PLM_CW:unit_tests")
 !! - destroy()              -> recon1d_plm_cw.destroy()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
-!! - reconstruct_parent()   -> reconstruct()
+!! - claims_reflection()    -> recon1d_type.claim_is_supported()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_plm_cw.init()
+!! - reconstruct_parent()   -> recon1d_plm_cw.reconstruct()
 type, extends (PLM_CW) :: PLM_CWK
 
 contains

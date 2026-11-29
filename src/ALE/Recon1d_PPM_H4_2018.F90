@@ -10,6 +10,10 @@
 !! of first estimating the fourth-order accurate edge values.
 !! This uses numerical expressions that predate a 2019 refactoring.
 !! The first and last cells are always limited to PCM.
+!!
+!! This reproduces the OM4-era PPM_H4 scheme (without boundary extrapolation) with an answer date
+!! before 20190101. It requires at least four cells (see min_cells()); new_recon1d() uses
+!! MPLM_WA_poly for shorter columns, as build_reconstructions_1d() falls back to PCM or PLM.
 module Recon1d_PPM_H4_2018
 
 use Recon1d_PPM_H4_2019, only : PPM_H4_2019, testing
@@ -31,12 +35,15 @@ public PPM_H4_2018, testing
 !! - average()              -> recon1d_ppm_h4_2019.average()
 !! - f()                    -> recon1d_ppm_h4_2019.f()
 !! - dfdx()                 -> recon1d_ppm_h4_2019.dfdx()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm_h4_2019.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_h4_2019.destroy()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> recon1d_ppm_h4_2019.init()
 !! - reconstruct_parent()   -> recon1d_ppm_h4_2019.reconstruct()
+!! - claims_reflection()       *locally defined (claim_is_unsupported)
+!! - min_cells()            -> recon1d_ppm_h4_2019.four_cells()
 type, extends (PPM_H4_2019) :: PPM_H4_2018
 
 contains
@@ -65,7 +72,7 @@ subroutine reconstruct(this, h, u)
   real :: f1                    ! An auxiliary variable [H]
   real :: f2                    ! An auxiliary variable [A H]
   real :: f3                    ! An auxiliary variable [H-1]
-  real :: et1, et2, et3         ! terms the expression for edge values [A H]
+  real :: et1, et2, et3         ! terms in the expression for edge values [A H]
   real :: dx                    ! Difference of successive values of x [H]
   real :: f                     ! value of polynomial at x in arbitrary units [A]
   real :: edge_l, edge_r        ! Edge values (left and right) [A]
@@ -83,7 +90,7 @@ subroutine reconstruct(this, h, u)
 
   n = this%n
 
-  ! Loop on interior cells
+  ! Loop on interior edges, except the second and penultimate edges which are set below
   do K = 3, n-1
 
     h0 = h(k-2)
@@ -111,7 +118,7 @@ subroutine reconstruct(this, h, u)
     edge_values(k,1) = (et1 + et2 + et3) / ( h0 + h1 + h2 + h3)
     edge_values(k-1,2) = edge_values(k,1)
 
-  enddo ! end loop on interior cells
+  enddo ! end loop on interior edges
 
   ! Determine first two edge values
   h_min = max( this%h_neglect, hMinFrac * (((h(1) + h(2)) + h(3)) + h(4)) )
@@ -275,7 +282,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(5, ur, (/0.,2.,2.,2.,0./), 'dfdx on right edge', robits=6)
 
   do k = 1, 5
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(5, um, (/1.,3.25,5.25,7.25,9./), 'Return interval average')
 
@@ -283,7 +290,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   ! x = 3 i   i=0 at origin
   ! f(x) = x^2 / 3   = 3 i^2
-  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ]    i=1,2,3,4,5
+  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ] / 27    i=1,2,3,4,5
   ! means:   1, 7, 19, 37, 61
   ! edges:  0, 3, 12, 27, 48, 75
   call this%reconstruct( (/3.,3.,3.,3.,3./), (/1.,7.,19.,37.,61./) )

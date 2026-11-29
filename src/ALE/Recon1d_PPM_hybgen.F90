@@ -35,11 +35,12 @@ public PPM_hybgen, testing
 !! - average()              -> recon1d_ppm_cw.average()
 !! - f()                    -> recon1d_ppm_cw.f()
 !! - dfdx()                 -> recon1d_ppm_cw.dfdx()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm_cw.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cw.destroy()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
+!! - init_parent()          -> recon1d_ppm_cw.init()
 !! - reconstruct_parent()   -> recon1d_ppm_cw.reconstruct()
 type, extends (PPM_CW) :: PPM_hybgen
 
@@ -95,7 +96,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%test( this%n /= 5, 'Setting number of levels')
   allocate( um(5), ul(5), ur(5) )
 
-  ! Straight line, f(x) = x , or  f(K) = 2*K
+  ! Straight line, f(x) = (3x-1)/2 , or  f(K) = 3*K - 1/2
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,4.,7.,10.,13./) )
   call test%real_arr(5, this%u_mean, (/1.,4.,7.,10.,13./), 'Setting cell values')
   ! Without vanished layers this is the PPM_CW reconstruction, with PCM in the boundary cells
@@ -110,11 +111,11 @@ logical function unit_tests(this, verbose, stdout, stderr)
   if (verbose) write(stdout,'(a)') 'PPM_hybgen:unit_tests testing with parabola'
 
   ! x = 2 i   i=0 at origin
-  ! f(x) = 3/4 x^2    = (2 i)^2
+  ! f(x) = 3/4 x^2    = 3 i^2
   ! f[i] = 3/4 ( 2 i - 1 )^2 on centers
   ! f[I] = 3/4 ( 2 I )^2 on edges
   ! f[i] = 1/8 [ x^3 ] for means
-  ! edges:        0,  1, 12, 27, 48, 75
+  ! edges:        0,  3, 12, 27, 48, 75
   ! means:          1,  7, 19, 37, 61
   ! centers:      0.75, 6.75, 18.75, 36.75, 60.75
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,7.,19.,37.,61./) )

@@ -2,11 +2,16 @@
 ! See the LICENSE file for licensing information.
 ! SPDX-License-Identifier: Apache-2.0
 
-!> Piecewise Linear Method 1D reconstruction in index space
+!> Monotonized Piecewise Linear Method 1D reconstruction in index space
 !!
 !! This implementation of PLM follows Colella and Woodward, 1984 \cite colella1984, except for assuming
-!! uniform resolution so that the method is independent of grid spacing. The cell-wise reconstructions
-!! are limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors.
+!! uniform resolution so that the method is independent of grid spacing. A first pass is the same as
+!! recon1d_plm_cwk: the cell-wise reconstructions are limited so that the edge values (which are also the
+!! extrema in a cell) are bounded by the neighboring cell means. A second, monotonizing, pass then
+!! averages the two edge values at each interior interface and repeats the limiting of each interior cell
+!! using these averaged edge values in place of the neighboring cell means, starting from the first-pass
+!! slope. The resulting edge values are bounded by the cell mean and the averaged edge values, so the
+!! profile is monotonic across the whole column.
 !! The first and last cells are always limited to PCM.
 module Recon1d_MPLM_CWK
 
@@ -17,9 +22,9 @@ implicit none ; private
 
 public MPLM_CWK, testing
 
-!> PLM reconstruction following Colella and Woodward, 1984
+!> Monotonized PLM reconstruction following Colella and Woodward, 1984
 !!
-!! Implemented by extending recon1d_plm_cwk.
+!! Implemented by extending recon1d_plm_cwk, adding a monotonizing second pass.
 !!
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_plm_cwk -> recon1d_plm_cw.init()
@@ -27,11 +32,14 @@ public MPLM_CWK, testing
 !! - average()              -> recon1d_plm_cwk -> recon1d_plm_cw.average()
 !! - f()                    -> recon1d_plm_cwk -> recon1d_plm_cw.f()
 !! - dfdx()                 -> recon1d_plm_cwk -> recon1d_plm_cw.dfdx()
+!! - x()                    -> recon1d_plm_cwk -> recon1d_plm_cw.x()
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_plm_cwk -> recon1d_plm_cw.destroy()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
+!! - claims_reflection()    -> recon1d_type.claim_is_supported()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_plm_cwk -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_CWK) :: MPLM_CWK
 
@@ -49,7 +57,7 @@ end type MPLM_CWK
 
 contains
 
-!> Calculate a 1D PLM reconstructions based on h(:) and u(:)
+!> Calculate a 1D MPLM_CWK reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
   class(MPLM_CWK), intent(inout) :: this !< This reconstruction
   real,            intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -86,7 +94,7 @@ subroutine reconstruct(this, h, u)
 
     ! This is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
+    ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
     sigma_c = 0.5 * ( u_r - u_l )
 
@@ -136,21 +144,18 @@ subroutine reconstruct(this, h, u)
     sigma_r = u_r - u_c
     sigma_l = u_c - u_l
 
-    ! This is the second order slope given by equation 1.7 of
-    ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
-    ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
+    ! The initial estimate of the slope is the limited slope from the first pass
     sigma_c = this%ur(k) - this%ul(k)
 
-    ! Limit slope so that reconstructions are bounded by neighbors
+    ! Limit slope so that reconstructions are bounded by the averaged edge values
     u_min = min( u_l, u_c, u_r )
     u_max = max( u_l, u_c, u_r )
 
     if ( (sigma_l * sigma_r) > 0.0 ) then
-      ! This limits the slope so that the edge values are bounded by the two cell averages spanning the edge
+      ! This limits the slope so that the edge values are bounded by the cell mean and the averaged edge value
       slp = sign( min( abs(sigma_c), 2.*min( u_c - u_min, u_max - u_c ) ), sigma_c )
     else
-      ! Extrema in the mean values require a PCM reconstruction
+      ! Extrema in the mean and averaged edge values require a PCM reconstruction
       slp = 0.0
     endif
 
@@ -216,7 +221,7 @@ logical function check_reconstruction(this, h, u)
 
 end function check_reconstruction
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs MPLM_CWK reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(MPLM_CWK), intent(inout) :: this    !< This reconstruction
   logical,         intent(in)    :: verbose !< True, if verbose
@@ -258,7 +263,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/0.,2.,0./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -268,12 +273,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
-  ! valid for transport problems but not always appropriate for
-  ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! For PLM_CWK these values lead to non-monotonic reconstructions:
+  ! the O(h^2) slopes are -, 2, 2, - and the first-pass limited slopes
+  ! are 0, 2, 2, 0, with ur(2)=4 and ul(3)=3 out-of-order.
+  ! The averaged edge values are then 0, 1, 3.5, 6, 7 and the monotonizing
+  ! pass limits the slopes to 0, 1, 1, 0, so that ur(2)=ul(3)=3.5
+  ! and the reconstruction is monotonic.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

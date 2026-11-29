@@ -4,7 +4,7 @@
 
 !> Extrapolated-Monotonized Piecewise Linear Method 1D reconstruction
 !!
-!! This extends MPLM_poly, following White and Adcroft, 2008 \cite white2008, by extraplating for the slopes of the
+!! This extends MPLM_WA_poly, following White and Adcroft, 2008 \cite white2008, by extrapolating for the slopes of the
 !! first and last cells. This extrapolation is used by White et al., 2009, during grid-generation.
 !!
 !! This stores and evaluates the reconstruction using a polynomial representation which is not preferred
@@ -21,16 +21,19 @@ public EMPLM_WA_poly
 !!
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_mplm_wa_poly.init()
-!! - reconstruct()          -> recon1d_mplm_wa_poly.reconstruct()
+!! - reconstruct()             *locally defined
 !! - average()              -> recon1d_mplm_wa_poly.average()
 !! - f()                    -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.f()
 !! - dfdx()                 -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.dfdx()
+!! - x()                    -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.x()
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.destroy()
-!! - remap_to_sub_grid()       *locally defined
-!! - init_parent()          -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa.init()
-!! - reconstruct_parent()   -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa.reconstruct()
+!! - remap_to_sub_grid()    -> recon1d_mplm_wa_poly.remap_to_sub_grid()
+!! - claims_reflection()    -> recon1d_mplm_wa_poly           -> recon1d_type.claim_is_unsupported()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_mplm_wa_poly.init()
+!! - reconstruct_parent()   -> recon1d_mplm_wa_poly.reconstruct()
 type, extends (MPLM_WA_poly) :: EMPLM_WA_poly
 
 contains
@@ -45,7 +48,7 @@ end type EMPLM_WA_poly
 
 contains
 
-!> Calculate a 1D PLM reconstruction based on h(:) and u(:)
+!> Calculate a 1D EMPLM_WA_poly reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
   class(EMPLM_WA_poly), intent(inout) :: this !< This reconstruction
   real,                 intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -54,7 +57,7 @@ subroutine reconstruct(this, h, u)
   integer :: n
   real :: slope ! Difference of u across cell [A]
 
-  ! Use parent (MPLM_WA) reconstruction
+  ! Use parent (MPLM_WA_poly) reconstruction
   call this%reconstruct_parent(h, u)
 
   n = this%n
@@ -134,7 +137,7 @@ logical function check_reconstruction(this, h, u)
 
   ! Check order of u, ur, ul
   ! Note that in the OM4-era implementation, we were not consistent for top and bottom layers due
-  ! extrapolation using cell means rather than edge values, hence reduced range for K
+  ! to extrapolation using cell means rather than edge values, hence reduced range for K
   do K = 2, this%n-2
     if ( ( this%ur(k) - this%u_mean(k) ) * ( this%ul(k+1) - this%ur(k) ) < 0. ) check_reconstruction = .true.
   enddo
@@ -147,7 +150,7 @@ logical function check_reconstruction(this, h, u)
 end function check_reconstruction
 
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs EMPLM_WA_poly reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(EMPLM_WA_poly), intent(inout) :: this    !< This reconstruction
   logical,              intent(in)    :: verbose !< True, if verbose
@@ -189,7 +192,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/2.,2.,2./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.25,3.25,5.25/), 'Return interval average')
 

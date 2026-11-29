@@ -1,7 +1,9 @@
+! This file is part of MOM6, the Modular Ocean Model version 6.
+! See the LICENSE file for licensing information.
+! SPDX-License-Identifier: Apache-2.0
+
 !> Piecewise Linear Method using Weighted Conservative Least Squares 1D reconstruction
 module Recon1d_PLM_WLS
-
-! This file is part of MOM6. See LICENSE.md for the license.
 
 use Recon1d_type, only : Recon1d, testing
 
@@ -22,6 +24,8 @@ public PLM_WLS, testing
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - claims_reflection()    -> recon1d_type.claim_is_supported()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (Recon1d) :: PLM_WLS
@@ -109,7 +113,8 @@ subroutine reconstruct(this, h, u)
     h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
 
     ! This is the slope that minimizes the error
-    !  sum_l={-1,1} h(k+l) * [ u(k+l) - u(k) + slp * ( z(k+l) - z(k) ) ]
+    !  sum_l={-1,1} h(k+l) * [ slp * ( z(k+l) - z(k) ) / h(k) - ( u(k+l) - u(k) ) ]**2
+    ! where z(k) is the position of the center of cell k,
     ! i.e. volume weighted least squares
     h_l0 = h_l + this%h_neglect
     h_r0 = h_r + this%h_neglect
@@ -179,8 +184,8 @@ real function average(this, k, xa, xb)
   ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
   u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
+  ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
+  ! sum be bounded? Empirically it seems to work...
   average = 0.5 * ( u_a + u_b )
 
 end function average
@@ -208,8 +213,8 @@ logical function check_reconstruction(this, h, u)
   real :: x_l, x_r ! Positions of left and right cells [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
-  real :: hy2l, hy2r ! Contributions to error, <h y^2> [H3]
-  real :: y_l, y_r ! Left, right, value differencess [A]
+  real :: hy2l, hy2r ! Contributions to error, <h y^2> [H A2]
+  real :: y_l, y_r ! Left, right, value differences [A]
   real :: b_h, bp_h ! slp / h_c [A H-1]
   integer :: km1, kp1
 
@@ -257,7 +262,7 @@ logical function check_reconstruction(this, h, u)
 
 end function check_reconstruction
 
-!> Returns local least squares error for a particular cell
+!> Returns local least squares error for a particular cell [H3 A2]
 !!
 !! Note that this is the error relative to the minimum of the loss function so that at the
 !! true solution this function returns zero. See module documentation.
@@ -404,7 +409,7 @@ end function unit_tests
 !! Thus, this reconstruction does not yield monotonic profiles needed for the general remapping problem.
 !!
 !! The algorithm solves the least squares problem of fitting a straight line through
-!! the neighboring data. The line is constained to pass through the center cell,
+!! the neighboring data. The line is constrained to pass through the center cell,
 !! \f$ (x_{k}, y_{k}) \f$, so that the construction is conservative. The more general
 !! function \f$ f(x) = a_{k} + b_{k} x \f$ would not conserve for arbitrary data.
 !!
@@ -429,8 +434,8 @@ end function unit_tests
 !! When solving for \f$ b_k \f$, we solve \f$ dG/db = 0 \f$ where
 !! \f{align}{
 !!  dG/db &= 2 h_{k-1} e_{k-1} \frac{ de_{k-1} }{db} + 2 h_{k+1} e_{k+1} \frac{ de_{k+1} }{db} \\\\
-!!        &= 2 h_{k-1} ( b_k \frac{ x'_{k-1} }{ h_{k} } - \frac{ y'_{k-1} ) x'_{k-1} }{ h_{k} } +
-!!           2 h_{k+1} ( b_k \frac{ x'_{k+1} }{ h_{k} } - \frac{ y'_{k+1} ) x'_{k+1} }{ h_{k} } \\\\
+!!        &= 2 h_{k-1} \left( b_k \frac{ x'_{k-1} }{ h_{k} } - y'_{k-1} \right) \frac{ x'_{k-1} }{ h_{k} } +
+!!           2 h_{k+1} \left( b_k \frac{ x'_{k+1} }{ h_{k} } - y'_{k+1} \right) \frac{ x'_{k+1} }{ h_{k} } \\\\
 !!        &= 4 b_k \frac{ < h x'^2 > }{ h_{k}^2 } - 4 \frac{ < h x' y' > }{ h_{k} }
 !! \f}
 !! and where \f$ < a > = \frac{1}{2} ( a_{k-1} + a_{k+1} ) \f$.

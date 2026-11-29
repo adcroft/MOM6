@@ -268,15 +268,15 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, &
                                    u_sub, uh_sub, u02_err)
   class(Recon1d), intent(in) :: this !< 1-D reconstruction type
   real,    intent(in)  :: h0(*)  !< Source grid widths (size n0) [H]
-  real,    intent(in)  :: u0(*)  !< Source grid widths (size n0) [H]
+  real,    intent(in)  :: u0(*)  !< Source cell means (size n0) [A]
   integer, intent(in)  :: n1      !< Number of cells in target grid
   real,    intent(in)  :: h_sub(*) !< Overlapping sub-cell thicknesses, h_sub [H]
   integer, intent(in)  :: isrc_start(*) !< Index of first sub-cell within each source cell
   integer, intent(in)  :: isrc_end(*) !< Index of last sub-cell within each source cell
   integer, intent(in)  :: isrc_max(*) !< Index of thickest sub-cell within each source cell
   integer, intent(in)  :: isub_src(*) !< Index of source cell for each sub-cell
-  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -303,7 +303,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, &
   enddo
 
   ! Loop over each sub-cell to calculate average/integral values within each sub-cell.
-  ! Uses: h_sub, isub_src, h0_eff
+  ! Uses: h_sub, isub_src, h0, u0
   ! Sets: u_sub, uh_sub
   xa = 0.
   dh0_eff = 0.
@@ -723,13 +723,13 @@ end function test_u_scaling
 !! but defines the interfaces for members that implement a reconstruction.
 !!
 !! e.g. a chain of derived reconstructions might look like
-!!   Recon1d_type <- Recond1d_XYZ <- Recon1d_XYZ_v2
+!!   Recon1d_type <- Recon1d_XYZ <- Recon1d_XYZ_v2
 !! where
 !!   Recon1d_type      - defines the interfaces (this module)
 !!   Recon1d_XYZ       - extends Recon1d_type, implements the XYZ reconstruction in reconstruct(),
-!!                       and reconstruc_parent() -> reconstruct() of the same Recon1d_XYZ module
+!!                       and reconstruct_parent() -> reconstruct() of the same Recon1d_XYZ module
 !!   Recon1d_XYZ_v2    - implements a slight variant of Recon1d_XYZ via reconstruct()
-!!                       but reconstruc_parent() is not redefined so that it still is defined by Recon1d_XYZ
+!!                       but reconstruct_parent() is not redefined so that it still is defined by Recon1d_XYZ
 !!
 !! The schemes that use this structure are described in \ref Vertical_Reconstruction
 end module Recon1d_type

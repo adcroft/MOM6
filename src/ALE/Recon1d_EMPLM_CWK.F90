@@ -2,13 +2,18 @@
 ! See the LICENSE file for licensing information.
 ! SPDX-License-Identifier: Apache-2.0
 
-!> Piecewise Linear Method 1D reconstruction in index space and boundary extrapolation
+!> Monotonized Piecewise Linear Method 1D reconstruction in index space and boundary extrapolation
 !!
 !! This implementation of PLM follows Colella and Woodward, 1984 \cite colella1984, except for assuming
-!! uniform resolution so that the method is independent of grid spacing. The cell-wise reconstructions
-!! are limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors.
-!! The slope of the first and last cells are set so that the first interior edge values match the interior
-!! cell (i.e. extrapolates from the interior).
+!! uniform resolution so that the method is independent of grid spacing. The interior cells are
+!! reconstructed as in recon1d_mplm_cwk: the cell-wise reconstructions are limited so that the edge values
+!! (which are also the extrema in a cell) are bounded by the neighboring cell means, and then a monotonizing
+!! pass repeats the limiting using the averaged edge values at each interface in place of the cell means.
+!! The slopes of the first and last cells are then set so that their interior edge values match the
+!! adjacent edge values of the neighboring interior cells (i.e. extrapolates from the interior). The
+!! outer edge values of the first and last cells are therefore not bounded by the cell means.
+!! For n=1 the single cell is PCM, and for n=2 the two cells form a straight line (in index space)
+!! through the two cell means, with the interface value being the average of the two means.
 module Recon1d_EMPLM_CWK
 
 use Recon1d_type, only : testing
@@ -18,7 +23,7 @@ implicit none ; private
 
 public EMPLM_CWK, testing
 
-!> PLM reconstruction following Colella and Woodward, 1984
+!> Monotonized PLM reconstruction following Colella and Woodward, 1984, with extrapolated boundary cells
 !!
 !! Implemented by extending recon1d_mplm_cwk.
 !!
@@ -28,11 +33,14 @@ public EMPLM_CWK, testing
 !! - average()              -> recon1d_mplm_cwk -> recon1d_plm_cw.average()
 !! - f()                    -> recon1d_mplm_cwk -> recon1d_plm_cw.f()
 !! - dfdx()                 -> recon1d_mplm_cwk -> recon1d_plm_cw.dfdx()
+!! - x()                    -> recon1d_mplm_cwk -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_mplm_cwk.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_cwk -> recon1d_plm_cw.destroy()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
+!! - claims_reflection()    -> recon1d_type.claim_is_supported()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_mplm_cwk -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> recon1d_mplm_cwk.reconstruct()
 type, extends (MPLM_CWK) :: EMPLM_CWK
 
@@ -46,7 +54,10 @@ end type EMPLM_CWK
 
 contains
 
-!> Calculate a 1D PLM reconstructions based on h(:) and u(:)
+!> Calculate a 1D EMPLM_CWK reconstruction based on h(:) and u(:)
+!!
+!! The MPLM_CWK reconstruction is followed by extrapolation of the slopes of the first and last cells.
+!! For n=1 the result is PCM, and for n=2 a straight line through the two cell means.
 subroutine reconstruct(this, h, u)
   class(EMPLM_CWK), intent(inout) :: this !< This reconstruction
   real,             intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -72,7 +83,7 @@ subroutine reconstruct(this, h, u)
 
 end subroutine reconstruct
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs EMPLM_CWK reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(EMPLM_CWK), intent(inout) :: this    !< This reconstruction
   logical,          intent(in)    :: verbose !< True, if verbose
@@ -124,12 +135,11 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
-  ! valid for transport problems but not always appropriate for
-  ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! The interior cells are as for MPLM_CWK, with slopes 1, 1 and
+  ! edge values 2.5, 3.5 and 3.5, 4.5. The extrapolated boundary cells
+  ! then have slopes 5 and 5, so the slopes are 5, 1, 1, 5 and all the
+  ! edge values are in order (the reconstruction is monotonic), but the
+  ! outer edge values, ul(1)=-2.5 and ur(4)=9.5, are not bounded by the cell means.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

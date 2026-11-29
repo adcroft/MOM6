@@ -30,6 +30,8 @@ public PLM_CW, testing
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - claims_reflection()    -> recon1d_type.claim_is_supported()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (Recon1d) :: PLM_CW
@@ -130,7 +132,7 @@ subroutine reconstruct(this, h, u)
 
     ! This is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
+    ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
     sigma_c = ( h_c / ( h_c0 + ( h_l + h_r ) ) ) * ( &
                   ( 2.*h_l + h_c ) / ( h_r + h_c0 ) * sigma_r &
@@ -174,7 +176,7 @@ real function f(this, k, x)
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: u_a, u_b ! Two estimates of f [A]
 
   du = this%ur(k) - this%ul(k)
   xc = max( 0., min( 1., x ) )
@@ -184,7 +186,7 @@ real function f(this, k, x)
   ! This expression for u_b can overshoot u_l but is good for 1-x<<1
   u_b = this%ur(k) + du * ( xc - 1. )
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
+  ! Since u_a and u_b are both bounded, this will preserve uniformity
   f = 0.5 * ( u_a + u_b )
 
 end function f
@@ -245,10 +247,10 @@ real function average(this, k, xa, xb)
   ! i.e. gives the numerically correct values.
   ! It is not obvious that the expression is monotonic but according to
   ! https://math.stackexchange.com/questions/907329/accurate-floating-point-linear-interpolation
-  ! it will be for the default rounding behavior. Otherwise is it
-  ! then possible this expression can be outside the range of ul and ur?
+  ! it will be for the default rounding behavior. Otherwise, is it
+  ! possible this expression can be outside the range of ul and ur?
 ! average = this%ul(k) * ( 1. - xmab ) + this%ur(k) * xmab
-  ! Emperically it fails the uniform value test
+  ! Empirically it fails the uniform value test
 
   ! The following is more complicated but seems to ensure being within bounds.
   ! This expression for u_a can overshoot u_r but is good for xmab<<1
@@ -260,8 +262,8 @@ real function average(this, k, xa, xb)
   ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
 ! average = xmab * u_b + ( 1. - xmab ) * u_a
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
+  ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
+  ! sum be bounded? Empirically it seems to work...
   average = 0.5 * ( u_a + u_b )
 
 end function average
@@ -323,7 +325,7 @@ logical function check_reconstruction(this, h, u)
 
 end function check_reconstruction
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs PLM_CW reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(PLM_CW), intent(inout) :: this    !< This reconstruction
   logical,       intent(in)    :: verbose !< True, if verbose
@@ -375,7 +377,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%x(3,7.), 1., 'f-1(3,7)=1')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -385,12 +387,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
+  ! These values lead to non-monotonic reconstructions which are
   ! valid for transport problems but not always appropriate for
   ! remapping to arbitrary resolution grids.
   ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! slopes are 0, 2, 2, 0 so everywhere the reconstructions
+  ! are bounded by neighbors but ur(2)=4 and ul(3)=3 are out-of-order.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

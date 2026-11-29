@@ -4,15 +4,16 @@
 
 !> Piecewise Linear Method 1D reconstruction ported from "hybgen" module in Hycom.
 !!
-!! This implementation of PLM follows Colella and Woodward, 1984, with cells resorting to PCM for
-!! extrema including first and last cells in column. The cell-wise reconstructions are limited so
-!! that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
+!! This implementation of PLM uses the hybgen estimate of the slope, h_c / ( h_c + (h_l + h_r)/2 ) * (u_r - u_l),
+!! which equals the second order slope of Colella and Woodward, 1984, only for uniform resolution.
+!! Cells resort to PCM for extrema including first and last cells in column. The cell-wise reconstructions are
+!! limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
 !! limiter yields monotonicity for the CFL<1 transport problem where parts of a cell can only move
 !! to a neighboring cell, but does not yield monotonic profiles for the general remapping problem.
 !! The first and last cells are always limited to PCM.
 !!
 !! The mom_hybgen_remap.hybgen_plm_coefs() function calculates PLM coefficients numerically
-!! equiavalent to the recon1d_plm_hybgen module (this implementation).
+!! equivalent to the recon1d_plm_hybgen module (this implementation).
 module Recon1d_PLM_hybgen
 
 use Recon1d_type, only : Recon1d, testing, claim_is_unsupported
@@ -31,11 +32,13 @@ public PLM_hybgen, testing
 !! - average()                 *locally defined
 !! - f()                       *locally defined
 !! - dfdx()                    *locally defined
-!! - x()                    -> recon1d_plm_cw.x()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - claims_reflection()       *locally bound to recon1d_type.claim_is_unsupported()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (Recon1d) :: PLM_hybgen
@@ -137,13 +140,16 @@ subroutine reconstruct(this, h, u)
     ! Avoids division by zero
     h_c0 = h_c + this%h_neglect
 
-    ! This is the second order slope given by equation 1.7 of
+    ! The following is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
-    ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
+    ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
+    ! It is immediately overwritten by the hybgen slope below, so is not used, but
+    ! is retained to match the legacy code (reproduced bitwise via PLM_hybgen_poly).
     sigma_c = ( h_c / ( h_c0 + ( h_l + h_r ) ) ) * ( &
                   ( 2.*h_l + h_c ) / ( h_r + h_c0 ) * sigma_r &
                 + ( 2.*h_r + h_c ) / ( h_l + h_c0 ) * sigma_l )
+    ! The hybgen slope, which is the one actually used. For uniform resolution it
+    ! simplifies to ( u_r - u_l )/2, the same as Colella and Woodward (1984).
     if (h_c <= this%h_neglect) then
       sigma_c = 0.
     else
@@ -163,6 +169,10 @@ subroutine reconstruct(this, h, u)
       slp = 0.0
     endif
     this%slp(k) = slp
+
+    ! Edge values are u_c -/+ slp/2, without clipping. The clipped values are computed
+    ! but immediately overwritten; they are retained to match the legacy code.
+    ! (The limited slope already bounds the edges by the neighboring means, up to round-off.)
 
     ! Left edge
     u_min = min( u_c, u_l )
@@ -193,7 +203,7 @@ real function f(this, k, x)
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: u_a, u_b ! Two estimates of f [A]
 
   du = this%ur(k) - this%ul(k)
   xc = max( 0., min( 1., x ) )
@@ -203,7 +213,7 @@ real function f(this, k, x)
   ! This expression for u_b can overshoot u_l but is good for 1-x<<1
   u_b = this%ur(k) + du * ( xc - 1. )
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
+  ! Since u_a and u_b are both bounded, this will preserve uniformity
   f = 0.5 * ( u_a + u_b )
 
 end function f
@@ -224,7 +234,7 @@ real function average(this, k, xa, xb)
   integer,       intent(in) :: k    !< Cell number
   real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
   real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1)
+  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
 ! real :: u_a, u_b ! Values at xa and xb [A]
 
   ! This form is not guaranteed to be bounded by {ul,ur}
@@ -239,10 +249,10 @@ real function average(this, k, xa, xb)
   ! i.e. gives the numerically correct values.
   ! It is not obvious that the expression is monotonic but according to
   ! https://math.stackexchange.com/questions/907329/accurate-floating-point-linear-interpolation
-  ! it will be for the default rounding behavior. Otherwise is it
-  ! then possible this expression can be outside the range of ul and ur?
+  ! it will be for the default rounding behavior. Otherwise, is it
+  ! possible this expression can be outside the range of ul and ur?
 ! average = this%ul(k) * ( 1. - xmab ) + this%ur(k) * xmab
-  ! Emperically it fails the uniform value test
+  ! Empirically it fails the uniform value test
 
   ! The following is more complicated but seems to ensure being within bounds.
   ! This expression for u_a can overshoot u_r but is good for xmab<<1
@@ -254,8 +264,8 @@ real function average(this, k, xa, xb)
   ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
 ! average = xmab * u_b + ( 1. - xmab ) * u_a
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
+  ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
+  ! sum be bounded? Empirically it seems to work...
 ! average = 0.5 * ( u_a + u_b )
 
   ! This expression is equivalent to integrating the polynomial form of the PLM reconstruction
@@ -322,7 +332,7 @@ logical function check_reconstruction(this, h, u)
 
 end function check_reconstruction
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs PLM_hybgen reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(PLM_hybgen), intent(inout) :: this    !< This reconstruction
   logical,       intent(in)    :: verbose !< True, if verbose
@@ -374,7 +384,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%x(3,7.), 1., 'f-1(3,7)=1')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -384,12 +394,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
+  ! These values lead to non-monotonic reconstructions which are
   ! valid for transport problems but not always appropriate for
   ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! The unlimited slopes are -, 2, 2, - and the limited
+  ! slopes are 0, 2, 2, 0 so everywhere the reconstructions
+  ! are bounded by neighbors but ur(2)=4 and ul(3)=3 are out-of-order.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

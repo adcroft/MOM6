@@ -65,7 +65,7 @@ type, public :: remapping_CS ; private
   !> If true, do some debugging as operations proceed
   logical :: debug = .false.
 
-  !> The instance of the actual equation of state
+  !> The instance of the Recon1d reconstruction class, used when remapping_scheme is one of the C_* schemes
   class(Recon1d), pointer :: reconstruction => Null()
 end type
 
@@ -130,7 +130,7 @@ subroutine remapping_set_param(CS, remapping_scheme, boundary_extrapolation,  &
                                                          !! reconstructions in the same units as the h0 argument
                                                          !! to remapping_core_h [H]
   real,    optional,          intent(in)    :: h_neglect_edge !< A negligibly small width for the purpose of edge
-                                                         !! value calculations in the same units as as the h0
+                                                         !! value calculations in the same units as the h0
                                                          !! argument to remapping_core_h [H]
   integer, optional,          intent(in)    :: nk !< Number of levels to initialize reconstruction class with
 
@@ -216,10 +216,9 @@ subroutine extract_member_remapping_CS(CS, remapping_scheme, degree, boundary_ex
 
 end subroutine extract_member_remapping_CS
 
-!> Remaps column of values u0 on grid h0 to grid h1 assuming the top edge is aligned and using the OM4
-!! reconstruction methods
+!> Remaps column of values u0 on grid h0 to grid h1 assuming the top edge is aligned, using either
+!! the OM4-era reconstruction functions or, for the C_* schemes, the Recon1d class in CS%reconstruction
 !!
-!! \todo Remove h_neglect argument by moving into remapping_CS
 !! \todo Remove PCM_cell argument by adding new method in Recon1D class
 subroutine remapping_core_h(CS, n0, h0, u0, n1, h1, u1, net_err, PCM_cell)
   type(remapping_CS),  intent(in)  :: CS !< Remapping control structure
@@ -232,8 +231,9 @@ subroutine remapping_core_h(CS, n0, h0, u0, n1, h1, u1, net_err, PCM_cell)
   real, optional,      intent(out) :: net_err !< Error in total column [A H]
   logical, dimension(n0), optional, intent(in) :: PCM_cell !< If present, use PCM remapping for
                                          !! cells in the source grid where this is true.
+                                         !! Currently ignored by the Recon1d class (C_*) schemes.
   ! Local variables
-  real, dimension(n0+n1+1) :: h_sub ! Width of each each sub-cell [H]
+  real, dimension(n0+n1+1) :: h_sub ! Width of each sub-cell [H]
   real, dimension(n0+n1+1) :: uh_sub ! Integral of u*h over each sub-cell [A H]
   real, dimension(n0+n1+1) :: u_sub ! Average of u over each sub-cell [A]
   integer, dimension(n0+n1+1) :: isub_src ! Index of source cell for each sub-cell
@@ -336,7 +336,7 @@ subroutine remapping_core_w( CS, n0, h0, u0, n1, dx, u1)
   real, dimension(n1),   intent(out) :: u1 !< Cell averages on target grid [A]
 
   ! Local variables
-  real, dimension(n0+n1+1) :: h_sub ! Width of each each sub-cell [H]
+  real, dimension(n0+n1+1) :: h_sub ! Width of each sub-cell [H]
   real, dimension(n0+n1+1) :: uh_sub ! Integral of u*h over each sub-cell [A H]
   real, dimension(n0+n1+1) :: u_sub ! Average of u over each sub-cell [A]
   integer, dimension(n0+n1+1) :: isub_src ! Index of source cell for each sub-cell
@@ -850,8 +850,8 @@ subroutine remap_src_to_sub_grid_om4(n0, h0, u0, ppoly0_E, ppoly0_coefs, n1, h_s
   integer, intent(in)  :: isub_src(n0+n1+1) !< Index of source cell for each sub-cell
   integer, intent(in)  :: method  !< Remapping scheme to use
   logical, intent(in)  :: force_bounds_in_subcell !< Force sub-cell values to be bounded
-  real,    intent(out) :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -966,8 +966,8 @@ subroutine remap_src_to_sub_grid(n0, h0, u0, ppoly0_E, ppoly0_coefs, n1, h_sub, 
   integer, intent(in)  :: isub_src(n0+n1+1) !< Index of source cell for each sub-cell
   integer, intent(in)  :: method  !< Remapping scheme to use
   logical, intent(in)  :: force_bounds_in_subcell !< Force sub-cell values to be bounded
-  real,    intent(out) :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -1097,8 +1097,8 @@ subroutine remap_sub_to_tgt_grid_om4(n0, n1, h1, h_sub, u_sub, uh_sub, &
   integer, intent(in)  :: n1     !< Number of cells in target grid
   real,    intent(in)  :: h1(n1) !< Target grid widths (size n1) [H]
   real,    intent(in)  :: h_sub(n0+n1+1) !< Overlapping sub-cell thicknesses, h_sub [H]
-  real,    intent(in)  :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(in)  :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(in)  :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(in)  :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   integer, intent(in)  :: itgt_start(n1) !< Index of first sub-cell within each target cell
   integer, intent(in)  :: itgt_end(n1) !< Index of last sub-cell within each target cell
   logical, intent(in)  :: force_bounds_in_target !< Force sub-cell values to be bounded
@@ -1161,8 +1161,8 @@ subroutine remap_sub_to_tgt_grid(n0, n1, h1, h_sub, u_sub, uh_sub, &
   integer, intent(in)  :: n1     !< Number of cells in target grid
   real,    intent(in)  :: h1(n1) !< Target grid widths (size n1) [H]
   real,    intent(in)  :: h_sub(n0+n1+1) !< Overlapping sub-cell thicknesses, h_sub [H]
-  real,    intent(in)  :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(in)  :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(in)  :: u_sub(n0+n1+1) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(in)  :: uh_sub(n0+n1+1) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   integer, intent(in)  :: itgt_start(n1) !< Index of first sub-cell within each target cell
   integer, intent(in)  :: itgt_end(n1) !< Index of last sub-cell within each target cell
   logical, intent(in)  :: force_bounds_in_target !< Force sub-cell values to be bounded
@@ -1686,9 +1686,10 @@ subroutine initialize_remapping( CS, remapping_scheme, boundary_extrapolation, &
 end subroutine initialize_remapping
 
 !> Changes the method of reconstruction
-!! Use this routine to parse a string parameter specifying the reconstruction
-!! and re-allocates work arrays appropriately. It is called from
-!! initialize_remapping but can be called from an external module too.
+!! Use this routine to parse a string parameter specifying the reconstruction and set
+!! CS%remapping_scheme and CS%degree. Any existing Recon1d instance in CS%reconstruction is
+!! destroyed and deallocated; for the C_* schemes the new instance is created afterwards by the
+!! caller, remapping_set_param.
 subroutine setReconstructionType(string,CS)
   character(len=*),   intent(in)    :: string !< String to parse for method
   type(remapping_CS), intent(inout) :: CS !< Remapping control structure
@@ -1750,7 +1751,7 @@ subroutine setReconstructionType(string,CS)
 
 end subroutine setReconstructionType
 
-!> Destrcutor for remapping control structure
+!> Destructor for remapping control structure
 subroutine end_remapping(CS)
   type(remapping_CS), intent(inout) :: CS !< Remapping control structure
 
@@ -2061,15 +2062,14 @@ subroutine test_reflection(test, scheme, n0, niter, h_neglect)
 
 end subroutine test_reflection
 
-!> Test class-based remapping bitwise reproduces original implementation
+!> Test that two remapping control structures give bitwise identical answers, e.g. a class-based
+!! scheme against the OM4-era implementation it reproduces, or two OM4-era configurations
 !!
 !! The source and target grids are random and, by default, 5% of the layers in each are vanished.
 subroutine compare_two_schemes(test, CS1, CS2, n0, n1, niter, msg, frac_vanished)
   type(testing),      intent(inout) :: test  !< Unit testing convenience functions
-  type(remapping_CS), intent(inout) :: CS1   !< Remapping control structure configured for
-                                             !! original implementation
-  type(remapping_CS), intent(inout) :: CS2   !< Remapping control structure configured for
-                                             !! class-based implementation
+  type(remapping_CS), intent(inout) :: CS1   !< First remapping control structure
+  type(remapping_CS), intent(inout) :: CS2   !< Second remapping control structure
   integer,            intent(in)    :: n0    !< Number of source cells
   integer,            intent(in)    :: n1    !< Number of destination cells
   integer,            intent(in)    :: niter !< Number of randomized columns to try
@@ -2140,7 +2140,7 @@ end subroutine compare_two_schemes
 logical function remapping_unit_tests(verbose, num_comp_samp)
   logical, intent(in) :: verbose !< If true, write results to stdout
   integer, optional, intent(in) :: num_comp_samp !< If present, number of samples to
-                                 !! try comparing class-based cade against OM4 code
+                                 !! try comparing class-based code against OM4 code
   ! Local variables
   integer :: n0, n1, n2
   real, allocatable :: h0(:), h1(:), h2(:) ! Thicknesses for test columns [H]
@@ -2152,7 +2152,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   real, allocatable, dimension(:,:) :: ppoly0_coefs ! Coefficients of polynomials [A]
   real, allocatable, dimension(:) :: h_sub, h0_eff ! Subgrid and effective source thicknesses [H]
   real, allocatable, dimension(:) :: u_sub, uh_sub ! Subgrid values and totals [A, A H]
-  real :: u02_err ! Error in remaping [A]
+  real :: u02_err ! Error in remapping [A H]
   integer, allocatable, dimension(:) :: isrc_start, isrc_end, isrc_max, itgt_start, itgt_end, isub_src ! Indices
   integer :: answer_date  ! The vintage of the expressions to test
   real :: err                         ! Errors in the remapped thicknesses [H] or values [A]
@@ -2795,6 +2795,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
                      3, (/0.,0.,0./), (/0.,0.,0./), &
                      3, (/0.,0.,0./), (/0.,0.,0./) )
 
+  ! Unit tests of each Recon1d class (the label written below says PCM but these cover all classes)
   if (verbose) write(test%stdout,*) '- - - - - - - - - - Recon1d PCM tests  - - - - - - - - -'
   call test%test( PCM_instance%unit_tests(verbose, test%stdout, test%stderr), 'PCM unit test')
   call test%test( MPLM_WA_instance%unit_tests(verbose, test%stdout, test%stderr), 'MPLM_WA unit test')
@@ -2949,7 +2950,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   call test_reflection(test, 'C_PPM_CWK', n0, ntests, h_neglect)
   call test_reflection(test, 'C_EPPM_CWK', n0, ntests, h_neglect)
   call test_reflection(test, 'C_PPM_H4_2019', n0, ntests, h_neglect)
-! call test_reflection(test, 'C_PPM_H4_2018', n0, ntests, h_neglect) ! Fails by design: reproduces OM4-era PPM_H4
+! call test_reflection(test, 'C_PPM_H4_2018', n0, ntests, h_neglect) ! Fails by design: reproduces 2018 PPM_H4
   call test_reflection(test, 'C_PLM_WLS', n0, ntests, h_neglect)
 
   ! Check that remapping to the exact same grid leaves values unchanged
@@ -2964,7 +2965,8 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   call end_remapping(CS)
   deallocate( h0, u0, u1 )
 
-  ! Brute force test that we have bitwise identical answers with the new classes
+  ! Brute force tests for bitwise identical answers between pairs of schemes, first between OM4-era
+  ! schemes and then between OM4-era schemes and the classes that reproduce them
   n0 = 7
   n1 = 4
 
@@ -3007,8 +3009,9 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
                             h_neglect=h_neglect, h_neglect_edge=h_neglect_edge)
   call compare_two_schemes(test, CS, CS2, n0, n1, ntests, 'PPM_CW <-> PPM_HYBGEN OM4 bounded', frac_vanished=0.)
 
-  ! The OM4-era schemes use simpler schemes for short columns (PCM for one cell, PLM for up to
-  ! three cells, and PPM_H4 for four cells), which the classes that reproduce them must also do.
+  ! The OM4-era schemes use simpler schemes for short columns (PCM for one cell, PLM for two or three
+  ! cells, and PPM_H4 for four cells if the scheme is higher order than PPM_H4, except PPM_CW), which
+  ! the classes that reproduce them must also do.
   do n0 = 1, 7
     write(n0_str,'(i0)') n0
     ! PCM <-> C_PCM

@@ -31,6 +31,7 @@ public MPLM_WA, testing
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_plm_cw.destroy()
+!! - set_PCM_cells()       -> recon1d_plm_cw.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_plm_cw           -> recon1d_type.remap_to_sub_grid()
 !! - claims_reflection()       *locally bound to recon1d_type.claim_is_unsupported()
 !! - min_cells()            -> recon1d_type.one_cell()

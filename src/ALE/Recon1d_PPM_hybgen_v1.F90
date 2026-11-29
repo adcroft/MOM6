@@ -32,6 +32,7 @@ public PPM_hybgen_v1, testing
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cw.destroy()
+!! - set_PCM_cells()       -> recon1d_ppm_cw.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> recon1d_ppm_cw.init()
 !! - reconstruct_parent()   -> recon1d_ppm_cw.reconstruct()

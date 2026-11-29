@@ -32,6 +32,7 @@ public MPLM_WA_poly, testing
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa   -> recon1d_plm_cw.destroy()
+!! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()       *locally defined
 !! - claims_reflection()       *locally bound to recon1d_type.claim_is_unsupported()
 !! - min_cells()            -> recon1d_type.one_cell()
@@ -50,6 +51,8 @@ contains
   procedure :: reconstruct => reconstruct
   !> Implementation of the MPLM_WA_poly average over an interval [A]
   procedure :: average => average
+  !> Implementation of setting PCM in indicated cells of the MPLM_WA_poly reconstruction
+  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of check reconstruction for the MPLM_WA_poly reconstruction
   procedure :: check_reconstruction => check_reconstruction
   !> Not reflection symmetric because this scheme reproduces the OM4-era PLM
@@ -405,6 +408,24 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, &
 
 end subroutine remap_to_sub_grid
 #endif
+
+!> Replace the reconstruction with PCM in the cells where PCM_cell is true
+subroutine set_PCM_cells(this, PCM_cell)
+  class(MPLM_WA_poly), intent(inout) :: this        !< This reconstruction
+  logical,             intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
+  ! Local variables
+  integer :: k
+
+  call this%MPLM_WA%set_PCM_cells(PCM_cell)
+
+  do k = 1, this%n
+    if (PCM_cell(k)) then
+      this%poly_coef(k,1) = this%u_mean(k)
+      this%poly_coef(k,2) = 0.
+    endif
+  enddo
+
+end subroutine set_PCM_cells
 
 !> Checks the MPLM_WA_poly reconstruction for consistency
 logical function check_reconstruction(this, h, u)

@@ -33,6 +33,7 @@ public PPM_CWK, testing
 !! - check_reconstruction()    *locally defined
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
+!! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
@@ -57,6 +58,8 @@ contains
   procedure :: x => x
   !> Implementation of deallocation for PPM_CWK
   procedure :: destroy => destroy
+  !> Implementation of setting PCM in indicated cells of the PPM_CWK reconstruction
+  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of check reconstruction for the PPM_CWK reconstruction
   procedure :: check_reconstruction => check_reconstruction
   !> Implementation of unit tests for the PPM_CWK reconstruction
@@ -329,6 +332,22 @@ subroutine destroy(this)
   deallocate( this%u_mean, this%ul, this%ur )
 
 end subroutine destroy
+
+!> Replace the reconstruction with PCM in the cells where PCM_cell is true
+subroutine set_PCM_cells(this, PCM_cell)
+  class(PPM_CWK), intent(inout) :: this        !< This reconstruction
+  logical,        intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
+  ! Local variables
+  integer :: k
+
+  do k = 1, this%n
+    if (PCM_cell(k)) then
+      this%ul(k) = this%u_mean(k)
+      this%ur(k) = this%u_mean(k)
+    endif
+  enddo
+
+end subroutine set_PCM_cells
 
 !> Checks the PPM_CWK reconstruction for consistency
 logical function check_reconstruction(this, h, u)

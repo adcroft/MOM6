@@ -84,9 +84,14 @@ subroutine reconstruct(this, h, u)
   real,          intent(in)    :: u(*) !< Cell mean values [A]
   ! Local variables
   real :: h0, h1, h2, h3 ! Cell thickness h(k-2), h(k-1), h(k), h(k+1) in K loop [H]
-  real :: d12 ! h1 + h2  but used in the denominator so include h_neglect [H]
+  real :: d12 ! h1 + h2, but used in the denominator so at least h_neglect [H]
   real :: h01_h112, h23_h122 ! Approximately 2/3 [nondim]
   real :: ddh ! Approximately 0 [nondim]
+  real :: h112, h122 ! h1 + d12 and d12 + h2 [H]
+  real :: h0123 ! d12 + h0 + h3 [H]
+  real :: hh12 ! The product of h112 and h122 [H2]
+  real :: hd0123 ! The product of d12 and h0123 [H2]
+  real :: I_prod ! Reciprocal of the product of hh12 and hd0123 [H-4]
   real :: I_h12, I_h0123 ! Reciprocals of d12 and sum(h) [H-1]
   real :: dul, dur ! Left and right cell PLM slopes [A]
   real :: u0, u1, u2 ! Far left, left, and right cell values [A]
@@ -119,12 +124,21 @@ subroutine reconstruct(this, h, u)
     h1 = h(k-1)
     h2 = h(k)
     h3 = h( min( n, k+1 ) ) ! This treatment implies a virtual mirror cell at k=n+1
-    d12 = ( ( h1 + h2 ) + this%h_neglect )    ! d12 is only ever used in the denominator
-    h01_h112 = ( ( h0 + h1 ) / ( h1 + d12 ) ) ! When uniform -> 2/3
-    h23_h122 = ( ( h2 + h3 ) / ( d12 + h2 ) ) ! When uniform -> 2/3
-    ddh = ( h01_h112 - h23_h122 )             ! When uniform -> 0
-    I_h12 = ( 1.0 / d12 )                     ! When uniform -> 1/(2h)
-    I_h0123 = ( 1.0 / ( d12 + ( h0 + h3 ) ) ) ! When uniform -> 1/(4h)
+    d12 = max( h1 + h2, this%h_neglect )      ! d12 is only ever used in the denominator
+    ! The four denominators are combined into one reciprocal, so that there is one division
+    ! per interface. The expressions are symmetric under reflection, which exchanges h0 and h3,
+    ! and h1 and h2, and so h112 and h122, and h01_h112 and h23_h122.
+    h112 = ( h1 + d12 )                       ! When uniform -> 3h
+    h122 = ( d12 + h2 )                       ! When uniform -> 3h
+    h0123 = ( d12 + ( h0 + h3 ) )             ! When uniform -> 4h
+    hh12 = ( h112 * h122 )
+    hd0123 = ( d12 * h0123 )
+    I_prod = ( 1.0 / ( hh12 * hd0123 ) )
+    h01_h112 = ( ( h0 + h1 ) * ( ( h122 * hd0123 ) * I_prod ) ) ! When uniform -> 2/3
+    h23_h122 = ( ( h2 + h3 ) * ( ( h112 * hd0123 ) * I_prod ) ) ! When uniform -> 2/3
+    ddh = ( h01_h112 - h23_h122 )             ! When uniform -> 0, exactly
+    I_h12 = ( ( hh12 * h0123 ) * I_prod )     ! When uniform -> 1/(2h)
+    I_h0123 = ( ( hh12 * d12 ) * I_prod )     ! When uniform -> 1/(4h)
     dul = slp(k-1)
     dur = slp(k)
     u2 = u(k)

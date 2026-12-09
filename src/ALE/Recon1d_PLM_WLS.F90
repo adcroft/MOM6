@@ -98,7 +98,7 @@ subroutine reconstruct(this, h, u)
   real :: slp ! The PLM slopes (difference across cell) [A]
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0 ! Thickness of left and right cells with h_neglect added [H]
+  real :: h_l0, h_r0 ! Thickness of left and right cells, at least h_neglect [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
   integer :: n, km1, k, kp1
@@ -121,12 +121,13 @@ subroutine reconstruct(this, h, u)
     !  sum_l={-1,1} h(k+l) * [ slp * ( z(k+l) - z(k) ) / h(k) - ( u(k+l) - u(k) ) ]**2
     ! where z(k) is the position of the center of cell k,
     ! i.e. volume weighted least squares
-    h_l0 = h_l + this%h_neglect
-    h_r0 = h_r + this%h_neglect
+    h_l0 = max( h_l, this%h_neglect )
+    h_r0 = max( h_r, this%h_neglect )
     hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
     hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
     hx2l = h_l0 * ( h_c + h_l0 )**2
     hx2r = h_r0 * ( h_c + h_r0 )**2
+    ! A division, not a reciprocal: the slope must be accurate to the last bit (see check_reconstruction())
     slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r )
 
     ! Mean value
@@ -201,7 +202,7 @@ logical function check_reconstruction(this, h, u)
   type(PLM_WLS) :: perturbed !< A perturbed reconstruction
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0, h_c0 ! Thickness of left, right, center cells with h_neglect added [H]
+  real :: h_l0, h_r0, h_c0 ! Thickness of left, right, center cells, at least h_neglect [H]
   real :: x_l, x_r ! Positions of left and right cells [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
@@ -252,7 +253,7 @@ real function LS_error(this, k, h, u)
   ! Local variables
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0, hc0 ! Thickness of left, right, center cells with h_neglect added [H]
+  real :: h_l0, h_r0, hc0 ! Thickness of left, right, center cells, at least h_neglect [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
   real :: slp ! The PLM slopes (difference across cell) [A]
@@ -267,15 +268,15 @@ real function LS_error(this, k, h, u)
   h_l = h(km1) * real( k - km1 ) ! This zeroes h_l at k==1
   h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
   h_c = h(k)
-  hc0 = h_c + this%h_neglect
+  hc0 = max( h_c, this%h_neglect )
 
-  h_l0 = h_l + this%h_neglect
-  h_r0 = h_r + this%h_neglect
+  h_l0 = max( h_l, this%h_neglect )
+  h_r0 = max( h_r, this%h_neglect )
   hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
   hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
   hx2l = h_l0 * ( h_c + h_l0 )**2
   hx2r = h_r0 * ( h_c + h_r0 )**2
-  slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r )
+  slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r ) ! As in reconstruct(), which this checks
   LS_error = h_c * ( ( hx2l + hx2r ) * ( this%slp(k) - slp ) )**2
   LS_error = LS_error / ( hc0 * ( hx2l + hx2r ) )
 end function LS_error

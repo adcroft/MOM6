@@ -345,6 +345,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
     ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
     dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
     if (h0(i0)>0.) then
+      ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
       xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
       xb = min(1., xb) ! This is only needed when the total target column is wider than the source column
       u_sub(i_sub) = this%average( i0, xa, xb )
@@ -374,6 +375,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
   dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
   if (h0(i0)>0.) then
+    ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
     xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
     xb = min(1., xb) ! This is only needed when the total target column is wider than the source column
     u_sub(i_sub) = this%average( i0, xa, xb )

@@ -94,11 +94,13 @@ subroutine reconstruct(this, h, u)
   real :: slp ! The PLM slopes (difference across cell) [A]
   real :: sigma_l, sigma_c, sigma_r ! Left, central and right slope estimates as
                                     ! differences across the cell [A]
-  real :: wsig_l, wsig_r ! Weighted left and right differences used in sigma_c [A]
+  real :: wsig_l, wsig_r ! Weighted left and right differences used in sigma_c [H2 A]
+  real :: h_lc0, h_rc0 ! Sums of the left or right and center thicknesses [H]
+  real :: I_den ! Reciprocal of the product of the denominators of sigma_c [H-3]
   real :: u_min, u_max ! Minimum and maximum value across cell [A]
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_c0 ! Thickness of center with h_neglect added [H]
+  real :: h_c0 ! Thickness of center, at least h_neglect [H]
   integer :: k, n
 
   n = this%n
@@ -126,20 +128,24 @@ subroutine reconstruct(this, h, u)
     h_c = h(k)
     h_r = h(k+1)
     ! Avoids division by zero
-    h_c0 = ( h_c + this%h_neglect )
+    h_c0 = max( h_c, this%h_neglect )
 
     ! This is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
     ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
-    ! The two weighted differences are evaluated in separate statements so that neither product
-    ! can be fused with the sum (FMA), which would make the slope of a reflected column differ
-    ! from the negated slope. Some compilers fuse products with sums despite parentheses.
-    ! Each right-hand side is also enclosed in parentheses so that compilers that inline
-    ! statements into later expressions keep them intact.
-    wsig_r = ( ( ( ( 2.*h_l ) + h_c ) / ( h_r + h_c0 ) ) * sigma_r )
-    wsig_l = ( ( ( ( 2.*h_r ) + h_c ) / ( h_l + h_c0 ) ) * sigma_l )
-    sigma_c = ( ( h_c / ( h_c0 + ( h_l + h_r ) ) ) * ( wsig_r + wsig_l ) )
+    ! Its three denominators are combined into one reciprocal, so that there is one division
+    ! per cell. The two weighted differences are evaluated in separate statements so that
+    ! neither product can be fused with the sum (FMA), which would make the slope of a reflected
+    ! column differ from the negated slope. Some compilers fuse products with sums despite
+    ! parentheses. Each right-hand side is also enclosed in parentheses so that compilers that
+    ! inline statements into later expressions keep them intact.
+    h_lc0 = ( h_l + h_c0 )
+    h_rc0 = ( h_r + h_c0 )
+    I_den = ( 1.0 / ( ( h_rc0 * h_lc0 ) * ( h_c0 + ( h_l + h_r ) ) ) )
+    wsig_r = ( ( ( ( 2.*h_l ) + h_c ) * h_lc0 ) * sigma_r )
+    wsig_l = ( ( ( ( 2.*h_r ) + h_c ) * h_rc0 ) * sigma_l )
+    sigma_c = ( ( h_c * I_den ) * ( wsig_r + wsig_l ) )
 
     ! Limit slope so that reconstructions are bounded by neighbors
     u_min = min( u_l, u_c, u_r )
@@ -181,6 +187,7 @@ real function x(this, k, t)
 
   slp = this%ur(k) - this%ul(k)
   if ( abs(slp) > 0. ) then
+    ! A division, not a reciprocal, so that x is exact at the edges
     x = ( t - this%ul(k) ) / slp
     x = max( 0., min( x, 1. ) )
   else

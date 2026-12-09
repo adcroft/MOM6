@@ -139,7 +139,7 @@ subroutine reconstruct(this, h, u)
     if (h_c <= this%h_neglect) then
       sigma_c = 0.
     else
-      sigma_c = ( h_c / ( h_c + 0.5 * ( h_l + h_r ) ) ) * ( u_r - u_l )
+      sigma_c = ( ( h_c * ( 1.0 / ( h_c + ( 0.5 * ( h_l + h_r ) ) ) ) ) * ( u_r - u_l ) )
     endif
 
     ! Limit slope so that reconstructions are bounded by neighbors

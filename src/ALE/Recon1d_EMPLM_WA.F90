@@ -81,7 +81,7 @@ subroutine reconstruct(this, h, u)
   real :: edge_h2 ! Edge value found by linear interpolation [A]
   real :: slope_h2 ! Twice the difference between cell center and 2nd order edge value [A]
   real :: slope_e ! Twice the difference between cell center and neighbor edge value [A]
-  real :: hn, hc ! Neighbor and central cell thicknesses adjusted by h_neglect [H]
+  real :: hn, hc ! Neighbor and central cell thicknesses, at least h_neglect [H]
   real :: u_min, u_max ! Working values for bounding edge values [A]
   real :: ul_2, ur_nm1 ! The parent's edge values of the neighbors of the first and last cells [A]
 
@@ -98,9 +98,9 @@ subroutine reconstruct(this, h, u)
 
   ! Fix reconstruction for first cell
   ! Avoid division by zero for vanished cells
-  hn = h(2) + this%h_neglect
-  hc = h(1) + this%h_neglect
-  edge_h2 = ( u(2) * hc + u(1) * hn ) / ( hn + hc )
+  hn = max( h(2), this%h_neglect )
+  hc = max( h(1), this%h_neglect )
+  edge_h2 = ( ( ( u(2) * hc ) + ( u(1) * hn ) ) * ( 1.0 / ( hn + hc ) ) )
   slope_h2 = 2.0 * ( edge_h2 - u(1) )
   slope_e = 2.0 * ( ul_2 - u(1) )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(2) - u(1) )
@@ -116,9 +116,9 @@ subroutine reconstruct(this, h, u)
 
   ! Fix reconstruction for last cell
   ! Avoid division by zero for vanished cells
-  hn = h(n-1) + this%h_neglect
-  hc = h(n) + this%h_neglect
-  edge_h2 = ( u(n-1) * hc + u(n) * hn ) / ( hn + hc )
+  hn = max( h(n-1), this%h_neglect )
+  hc = max( h(n), this%h_neglect )
+  edge_h2 = ( ( ( u(n-1) * hc ) + ( u(n) * hn ) ) * ( 1.0 / ( hn + hc ) ) )
   slope_h2 = 2.0 * ( u(n) - edge_h2 )
   slope_e = 2.0 * ( u(n) - ur_nm1 )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(n) - u(n-1) )
@@ -149,8 +149,8 @@ real elemental pure function PLM_extrapolate_slope(h_l, h_c, h_neglect, u_l, u_c
   real :: hl, hc ! Left and central cell thicknesses [H]
 
   ! Avoid division by zero for vanished cells
-  hl = h_l + h_neglect
-  hc = h_c + h_neglect
+  hl = max( h_l, h_neglect )
+  hc = max( h_c, h_neglect )
 
   ! The h2 scheme is used to compute the left edge value
   left_edge = (u_l*hc + u_c*hl) / (hl + hc)

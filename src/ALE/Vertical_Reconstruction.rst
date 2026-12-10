@@ -8,7 +8,7 @@ Vertical Reconstruction
 Vertical Reconstruction Methods
 -------------------------------
 
-Within the ALE or Lagrangian Remap Method (LRM), the structure of fields within cells (or layers in the case of MOM6) are reconstructed from the resolved cell means (i.e. the model variables). The most widely used reconstructions use a piecewise polynomial representation for the reconstruction within each cell. The simplest of these is the Piecewise Constant Method (PCM) which simply uses the cell mean value as a constant value throughout the cell. The reconstructed fields may be discontinuous across cell boundaries, which is inherently the case for PCM. PCM is a first order method and considered too diffusive for ALE, although it is the implicit representation in the traditional “layered” mode. A second order reconstruction if the Piecewise Linear Method (PLM) of Van Leer, 1977 :cite:`van_leer_1977`. Higher order reconstructions are the Piecwise Parabloic Method (PPM) of Colella and Woodward, 1984 :cite:`colella1984`, and the Piecwise Quartic Method (PQM) of White and Adcroft, 2008 :cite:`white2008`.
+Within the ALE or Lagrangian Remap Method (LRM), the structure of fields within cells (or layers in the case of MOM6) are reconstructed from the resolved cell means (i.e. the model variables). The most widely used reconstructions use a piecewise polynomial representation for the reconstruction within each cell. The simplest of these is the Piecewise Constant Method (PCM) which simply uses the cell mean value as a constant value throughout the cell. The reconstructed fields may be discontinuous across cell boundaries, which is inherently the case for PCM. PCM is a first order method and considered too diffusive for ALE, although it is the implicit representation in the traditional “layered” mode. A second order reconstruction is the Piecewise Linear Method (PLM) of Van Leer, 1977 :cite:`van_leer_1977`. Higher order reconstructions are the Piecewise Parabolic Method (PPM) of Colella and Woodward, 1984 :cite:`colella1984`, and the Piecewise Quartic Method (PQM) of White and Adcroft, 2008 :cite:`white2008`.
 
 .. _section_vertical_reconstruction_implementation:
 
@@ -41,10 +41,10 @@ The following table summarizes the OM4-era and Hycom-ported methods and routines
      - Piecewise Parabolic Method with implicit 4th order edge values :cite:`white2008`
      - regrid_edge_values::edge_values_implicit_h4() ppm_functions::ppm_reconstruction() (opt. ppm_functions::ppm_boundary_extrapolation())
    * - PPM_HYBGEN
-     - Piecewise Parabolic Method with quasi-4th order edge values using PLM :cite:`colella1984`
+     - Piecewise Parabolic Method :cite:`colella1984` (equivalent to PPM_CW except where two or more adjacent layers are vanished, for which PPM_HYBGEN uses PCM, and when ``REMAPPING_ANSWER_DATE`` < 20190101, for which PPM_CW uses older expressions to bound the edge values)
      - mom_hybgen_remap::hybgen_ppm_coefs() (opt. ppm_functions::ppm_boundary_extrapolation())
    * - PPM_CW
-     - Piecewise Parabolic Method :cite:`colella1984` (equivalent to PPM_HYBGEN except where adjacent layers are vanished)
+     - Piecewise Parabolic Method with quasi-4th order edge values using PLM :cite:`colella1984`
      - regrid_edge_values::edge_values_explicit_h4cw() ppm_functions::ppm_monotonicity() ppm_functions::ppm_reconstruction() (calls ppm_functions::ppm_limiter_standard()) (opt. ppm_functions::ppm_boundary_extrapolation())
    * - WENO_HYBGEN
      - Piecewise Parabolic Method with WENO edge values, ported from Hycom
@@ -53,7 +53,7 @@ The following table summarizes the OM4-era and Hycom-ported methods and routines
      - Piecewise Quartic Method with implicit quasi-4th order edge values and 3rd order edge slopes :cite:`white2008`
      - regrid_edge_values::edge_values_implicit_h4() regrid_edge_values::edge_slopes_implicit_h3() pqm_functions::pqm_reconstruction() (calls pqm_functions::pqm_limiter()) (opt. pqm_functions::pqm_boundary_extrapolation_v1())
    * - PQM_IH6IH5
-     - Piecewise Quartic Method with implicit quasi-6th order edge values and 5rd order edge slopes :cite:`white2008`
+     - Piecewise Quartic Method with implicit quasi-6th order edge values and 5th order edge slopes :cite:`white2008`
      - regrid_edge_values::edge_values_implicit_h6() regrid_edge_values::edge_slopes_implicit_h5() pqm_functions::pqm_reconstruction() (calls pqm_functions::pqm_limiter()) (opt. pqm_functions::pqm_boundary_extrapolation_v1())
 
 
@@ -192,7 +192,16 @@ The classes are related by inheritance as follows, where each class extends the 
 Each class is in the module of the same name prefixed with ``recon1d_``, e.g. PPM_CW is in :api:`recon1d_ppm_cw`, except Recon1d which is in :api:`recon1d_type`.
 
 
-The motivation for some of the class-based schemes was to recover certain numerical or computational properties, summarized in the next table.
+The motivation for some of the class-based schemes was to recover certain numerical or computational properties, summarized in the next table. The columns are:
+
+- Representation: how the reconstruction is stored, as a single value, as edge values, or as polynomial coefficients. C_PLM_HYBGEN_POLY stores edge values but evaluates them in the polynomial form of PLM_HYBGEN.
+- Globally monotonic: whether the reconstruction is monotonic across the edges between cells, as well as within each cell. Several schemes also bound the edge values internally to correct round-off, which is not distinguished here.
+- Consistent: whether the reconstruction passes all of the consistency checks of its check_reconstruction() that can apply to it, without exemptions (i.e. a false check_* flag that is not implied by the scheme being unlimited or not globally monotonic).
+- Grid dependent: whether the reconstruction depends on the thicknesses, h.
+- Uniform test: whether remapping a uniform field, between random grids that include vanished cells, returns exactly the same uniform value.
+- Reflection symmetric, h scaling, u scaling: the properties claimed through the claims_* flags and tested by recon1d_properties::check_properties(), i.e. whether the reconstruction of a reflected column is the reflection of the reconstruction, and whether it is unchanged by scaling h, and scales with u, by powers of two.
+
+An empty cell means that the property does not apply or has not been tested, which is the case for the consistency and claimed properties of the OM4-era schemes. How the checks and claims are tested is described in :api:`recon1d_type`.
 
 .. list-table::
    :header-rows: 1
@@ -203,180 +212,297 @@ The motivation for some of the class-based schemes was to recover certain numeri
      - Consistent
      - Grid dependent
      - Uniform test
+     - Reflection symmetric
+     - h scaling
+     - u scaling
    * - PCM
      - Single scalar
      - Yes
      - Yes
      - No
      - Pass
+     -
+     -
+     -
    * - PLM
      - Polynomial
-     - Forced
+     - Yes
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PLM_HYBGEN
      - Polynomial
      - No
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PPM_H4
      - Edge values
-     -
+     - Yes
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PPM_IH4
      - Edge values
      -
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PPM_HYBGEN
      - Edge values
-     -
+     - Yes
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PPM_CW
      - Edge values
      -
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - WENO_HYBGEN
      - Edge values
      -
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PQM_IH4IH3
      - Polynomial
      -
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - PQM_IH6IH5
      - Polynomial
      -
      -
      - Yes
      - Fail
+     -
+     -
+     -
    * - C_PCM
      - Single scalar
      - Yes
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PLM_CW
      - Edge values
      - No
      - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PLM_HYBGEN
      - Edge values
      - No
      - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PLM_HYBGEN_POLY
-     - Edge values
+     - Edge values (polynomial evaluation)
+     - No
+     - No
+     - Yes
+     - Pass
      - No
      - Yes
      - Yes
-     - Pass
    * - C_MPLM_WA
      - Edge values
      - Yes
-     - No
+     - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_MPLM_WA_POLY
      - Polynomial
      - Yes
-     - -
+     - Yes
      - Yes
      - Pass
+     - No
+     - Yes
+     - Yes
    * - C_EMPLM_WA
      - Edge values
      - Yes
      - No
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_EMPLM_WA_POLY
      - Polynomial
      - No
-     -
+     - No
      - Yes
      - Fail
+     - No
+     - Yes
+     - Yes
    * - C_PLM_CWK
      - Edge values
-     - Yes
+     - No
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_MPLM_CWK
      - Edge values
      - Yes
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_EMPLM_CWK
      - Edge values
      - Yes
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
+   * - C_PLM_WLS
+     - Edge values
+     - No
+     - Yes
+     - Yes
+     - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PPM_CW
      - Edge values
      - Yes
      - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PPM_HYBGEN
      - Edge values
-     - - forced
+     - Yes
      - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PPM_HYBGEN_V1
      - Edge values
-     - - forced
+     - Yes
      - Yes
      - Yes
      - Pass
+     - No
+     - Yes
+     - Yes
    * - C_PPM_H4
      - Edge values
      - Yes
      - Yes
      - Yes
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_PPM_H4_2018
      - Edge values
-     - - forced
-     -
+     - Yes
+     - Yes
      - Yes
      - Pass
+     - No
+     - Yes
+     - Yes
    * - C_PPM_H4_2019
      - Edge values
-     - - forced
+     - Yes
      - Yes
      - Yes
      - Pass
+     - No
+     - Yes
+     - Yes
+   * - C_EPPM_H4_2018
+     - Edge values
+     - Yes
+     - No
+     - Yes
+     - Fail
+     - No
+     - Yes
+     - Yes
+   * - C_EPPM_H4_2019
+     - Edge values
+     - Yes
+     - No
+     - Yes
+     - Fail
+     - No
+     - Yes
+     - Yes
    * - C_PPM_CWK
      - Edge values
      - Yes
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
    * - C_EPPM_CWK
      - Edge values
      - Yes
      - Yes
      - No
      - Pass
+     - Yes
+     - Yes
+     - Yes
 
 
 The OM4-era schemes calculate values via the function polynomial_functions::average_value_ppoly() which uses reconstructions stored as the corresponding polynomial coefficients for PLM and PQM, but uses edge values for PPM. The newer class-based schemes use edge values to store the reconstructions for all schemes (except where replicating the OM4-era schemes).

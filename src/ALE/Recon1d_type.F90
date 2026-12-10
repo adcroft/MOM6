@@ -3,6 +3,36 @@
 ! SPDX-License-Identifier: Apache-2.0
 
 !> A generic type for vertical 1D reconstructions
+!!
+!! Recon1d is the abstract base class of the class-based reconstructions. The schemes, the
+!! OM4-era schemes they correspond to, and their properties are listed in the Vertical
+!! Reconstruction section of the documentation.
+!!
+!! A reconstruction is used as follows:
+!!  - recon1d_factory::new_recon1d() allocates the class for a named scheme, e.g. "C_PPM_CW";
+!!  - init() sets the number of cells, h_neglect and the claims and check_* flags;
+!!  - reconstruct() calculates the reconstruction from the thicknesses and cell means;
+!!  - average(), f() and dfdx() evaluate it in a cell, on the element 0 <= x <= 1;
+!!  - remap_to_sub_grid() integrates it over sub-cells, for remapping;
+!!  - set_PCM_cells() replaces it with PCM in indicated cells;
+!!  - destroy() deallocates it.
+!!
+!! Each reconstruction is tested in three ways:
+!!  - unit_tests() compares it with known (e.g. analytic) solutions;
+!!  - check_reconstruction() checks the internal consistency of a reconstruction, e.g. that the
+!!    cell means are preserved and that the edge values are bounded. The abstract classes
+!!    recon1d_plm::plm and recon1d_ppm::ppm provide the checks for their children, which are
+!!    selected by check_* flags. A reconstruction that does not pass a check sets its flag to
+!!    false in its init(), so each false check_* flag is an exemption;
+!!  - recon1d_properties::check_properties() tests the properties the reconstruction claims,
+!!    through its claims_* flags (reflection symmetry and scaling of h and u), that
+!!    set_PCM_cells() works, and applies check_reconstruction() to random columns. These tests
+!!    are generic, so a new reconstruction is tested only by declaring its claims and checks.
+!!
+!! A new scheme needs a class (in a module of the same name prefixed with recon1d_), a case in
+!! recon1d_factory::new_recon1d(), its name in the list of valid schemes in mom_remapping, calls
+!! to its unit_tests() and check_properties(), and a uniformity test, in
+!! mom_remapping::remapping_unit_tests(), and a row in each table of the documentation.
 module Recon1d_type
 
 implicit none ; private
@@ -134,7 +164,8 @@ interface
 
   !> Point-wise value of reconstruction [A]
   !!
-  !! The function is only valid for 0 <= x <= 1. x is effectively clipped to this range.
+  !! The function is only valid for 0 <= x <= 1. The behavior for x outside of this range
+  !! is arbitrary and depends on the implementation.
   real function i_f(this, k, x)
     import :: Recon1d
     class(Recon1d), intent(in) :: this !< This reconstruction
@@ -144,7 +175,8 @@ interface
 
   !> Point-wise value of derivative reconstruction [A]
   !!
-  !! The function is only valid for 0 <= x <= 1. x is effectively clipped to this range.
+  !! The function is only valid for 0 <= x <= 1. The behavior for x outside of this range
+  !! is arbitrary and depends on the implementation.
   real function i_dfdx(this, k, x)
     import :: Recon1d
     class(Recon1d), intent(in) :: this !< This reconstruction

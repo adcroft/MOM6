@@ -29,7 +29,7 @@ public PLM_hybgen_poly
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                 -> recon1d_plm_hybgen.dfdx()
+!! - dfdx()                 -> recon1d_plm_hybgen -> recon1d_plm.dfdx()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()           -> recon1d_plm_hybgen.unit_tests()
 !! - destroy()                 *locally defined

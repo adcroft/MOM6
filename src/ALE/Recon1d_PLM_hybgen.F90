@@ -29,9 +29,9 @@ public PLM_hybgen
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - average()            -> recon1d_plm.average()
+!! - f()                  -> recon1d_plm.f()
+!! - dfdx()               -> recon1d_plm.dfdx()
 !! - x()                    -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
@@ -47,12 +47,6 @@ contains
   procedure :: init => init
   !> Implementation of the PLM_hybgen reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_hybgen average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PLM_hybgen reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PLM_hybgen reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of deallocation for PLM_hybgen
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PLM_hybgen reconstruction
@@ -186,61 +180,6 @@ subroutine reconstruct(this, h, u)
   this%ur(n) = u(n)
 
 end subroutine reconstruct
-
-!> Value of PLM_hybgen reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
-
-  du = this%ur(k) - this%ul(k)
-  xc = max( 0., min( 1., x ) )
-
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
-
-end function f
-
-!> Derivative of PLM_hybgen reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Two estimates of the average [A]
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k) - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k) - this%ur(k) ) * ( 1. - xmab )
-
-  ! Since u_a and u_b are both bounded, this preserves uniformity. Using both expressions
-  ! equally makes the average reflection symmetric.
-  average = 0.5 * ( u_a + u_b )
-
-end function average
 
 !> Deallocate the PLM reconstruction
 subroutine destroy(this)

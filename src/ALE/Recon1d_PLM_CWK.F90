@@ -27,9 +27,9 @@ public PLM_CWK
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_plm_cw.init()
 !! - reconstruct()             *locally defined
-!! - average()              -> recon1d_plm_cw.average()
-!! - f()                    -> recon1d_plm_cw.f()
-!! - dfdx()                 -> recon1d_plm_cw.dfdx()
+!! - average()              -> recon1d_plm_cw -> recon1d_plm.average()
+!! - f()                    -> recon1d_plm_cw -> recon1d_plm.f()
+!! - dfdx()                 -> recon1d_plm_cw -> recon1d_plm.dfdx()
 !! - x()                    -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()           -> recon1d_plm_cw.unit_tests()

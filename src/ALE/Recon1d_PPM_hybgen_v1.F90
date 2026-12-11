@@ -30,11 +30,11 @@ public PPM_hybgen_v1
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                 -> recon1d_ppm_cw.dfdx()
+!! - dfdx()                 -> recon1d_ppm_cw -> recon1d_ppm.dfdx()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cw.destroy()
-!! - set_PCM_cells()       -> recon1d_ppm_cw.set_PCM_cells()
+!! - set_PCM_cells()       -> recon1d_ppm_cw -> recon1d_ppm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> recon1d_ppm_cw.init()
 !! - reconstruct_parent()   -> recon1d_ppm_cw.reconstruct()

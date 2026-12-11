@@ -28,7 +28,7 @@ public MPLM_WA_poly
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                 -> recon1d_mplm_wa   -> recon1d_plm_cw.dfdx()
+!! - dfdx()                 -> recon1d_mplm_wa   -> recon1d_plm_cw -> recon1d_plm.dfdx()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa   -> recon1d_plm_cw.destroy()

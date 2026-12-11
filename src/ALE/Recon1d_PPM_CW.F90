@@ -14,7 +14,7 @@
 module Recon1d_PPM_CW
 
 use numerical_testing_type, only : testing
-use Recon1d_PPM, only : PPM
+use Recon1d_PPM, only : PPM, PPM_init, PPM_destroy
 use Recon1d_PLM_CW, only : PLM_CW
 
 implicit none ; private
@@ -26,14 +26,14 @@ public PPM_CW
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - average()              -> recon1d_ppm.average()
+!! - f()                    -> recon1d_ppm.f()
+!! - dfdx()                 -> recon1d_ppm.dfdx()
 !! - x()                       *locally defined
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
-!! - set_PCM_cells()           *locally defined
+!! - set_PCM_cells()        -> recon1d_ppm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
@@ -45,18 +45,10 @@ contains
   procedure :: init => init
   !> Implementation of the PPM_CW reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PPM_CW average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PPM_CW reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PPM_CW reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of solver for x: f(x)=t
 ! procedure :: x => x
   !> Implementation of deallocation for PPM_CW
   procedure :: destroy => destroy
-  !> Implementation of setting PCM in indicated cells of the PPM_CW reconstruction
-  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of unit tests for the PPM_CW reconstruction
   procedure :: unit_tests => unit_tests
 
@@ -76,22 +68,11 @@ subroutine init(this, n, h_neglect, check)
   real, optional,    intent(in)  :: h_neglect !< A negligibly small width used in cell reconstructions [H]
   logical, optional, intent(in)  :: check     !< If true, enable some consistency checking
 
-  this%n = n
+  call PPM_init( this, n, h_neglect=h_neglect, check=check )
 
-  allocate( this%u_mean(n) )
-  allocate( this%ul(n) )
-  allocate( this%ur(n) )
-
-  ! This incurs an extra store of u_mean but by using PCM_CW
+  ! This incurs an extra store of u_mean but by using PLM_CW
   ! we avoid duplicating and testing more code
   call this%PLM%init( n, h_neglect=h_neglect, check=check )
-
-  this%h_neglect = tiny( this%u_mean(1) )
-  if (present(h_neglect)) this%h_neglect = h_neglect
-  this%check = .false.
-  if (present(check)) this%check = check
-
-  this%is_initialized = .true.
 
 end subroutine init
 
@@ -207,113 +188,14 @@ subroutine reconstruct(this, h, u)
 
 end subroutine reconstruct
 
-!> Value of PPM_CW reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PPM_CW), intent(in) :: this !< This reconstruction
-  integer,            intent(in) :: k    !< Cell number
-  real,               intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-  real :: u_a, u_b ! Two estimate of f [A]
-  real :: lmx ! 1 - x [nondim]
-  real :: wb ! Weight based on x [nondim]
-
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
-  lmx = 1.0 - xc
-
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + xc * ( du + a6 * lmx )
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + lmx * ( - du + a6 * xc )
-
-  ! Since u_a and u_b are both side-bounded, using weights=0 or 1 will preserve uniformity.
-  ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric.
-  wb = 0.5 + 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) )
-  f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
-
-end function f
-
-!> Derivative of PPM_CW reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PPM_CW), intent(in) :: this !< This reconstruction
-  integer,            intent(in) :: k    !< Cell number
-  real,               intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
-
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PPM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PPM_CW), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xapxb                      ! A sum of fracional positions [nondim]
-  real :: mx, Ya, Yb, my             ! Various fractional positions [nondim]
-  real :: u_a, u_b                   ! Values at xa and xb [A]
-  real :: xa2pxb2,  xa2b2ab, Ya2b2ab ! Sums of squared fractional positions [nondim]
-  real :: a_L, a_R, u_c, a_c         ! Values of the polynomial at various locations [A]
-  real :: u_L, u_R                   ! Averages expressed from the left and right edges [A]
-  real :: w_R                        ! Weight of u_R [nondim]
-
-  mx = 0.5 * ( xa + xb )
-  a_L = this%ul(k)
-  a_R = this%ur(k)
-  u_c = this%u_mean(k)
-  a_c = 0.5 * ( ( u_c - a_L ) + ( u_c - a_R ) ) ! a_6 / 6
-  ! Both forms are evaluated and weighted 1 and 0, or 1/2 and 1/2 for intervals centered on
-  ! x=1/2, so that the average is reflection symmetric
-  ! This integration of the PPM reconstruction is expressed in distances from the left edge
-  xa2b2ab = (xa * xa + xb * xb) + xa * xb
-  u_L = a_L + ( ( a_R - a_L ) * mx &
-              + a_c * ( 3. * ( xb + xa ) - 2. * xa2b2ab ) )
-  ! This integration of the PPM reconstruction is expressed in distances from the right edge
-  Ya = 1. - xa
-  Yb = 1. - xb
-  my = 0.5 * ( Ya + Yb )
-  Ya2b2ab = (Ya * Ya + Yb * Yb) + Ya * Yb
-  u_R = a_R + ( ( a_L - a_R ) * my &
-              + a_c * ( 3. * ( Yb + Ya ) - 2. * Ya2b2ab ) )
-  ! The weight of u_R is 0 for mx<1/2, 1 for mx>1/2, and 1/2 at mx=1/2
-  w_R = 0.5 + 0.25 * ( sign(1., mx - 0.5) - sign(1., 0.5 - mx) )
-  average = ( 1. - w_R ) * u_L + w_R * u_R
-
-end function average
-
 !> Deallocate the PPM_CW reconstruction
 subroutine destroy(this)
   class(PPM_CW), intent(inout) :: this !< This reconstruction
 
-  deallocate( this%u_mean, this%ul, this%ur )
+  call PPM_destroy( this )
+  call this%PLM%destroy()
 
 end subroutine destroy
-
-!> Replace the reconstruction with PCM in the cells where PCM_cell is true
-subroutine set_PCM_cells(this, PCM_cell)
-  class(PPM_CW), intent(inout) :: this        !< This reconstruction
-  logical,       intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
-  ! Local variables
-  integer :: k
-
-  do k = 1, this%n
-    if (PCM_cell(k)) then
-      this%ul(k) = this%u_mean(k)
-      this%ur(k) = this%u_mean(k)
-    endif
-  enddo
-
-end subroutine set_PCM_cells
 
 !> Runs PPM_CW reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)

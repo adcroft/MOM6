@@ -26,13 +26,13 @@ public EPPM_CWK
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_ppm_cwk.init()
 !! - reconstruct()             *locally defined
-!! - average()              -> recon1d_ppm_cwk.average()
-!! - f()                    -> recon1d_ppm_cwk.f()
-!! - dfdx()                 -> recon1d_ppm_cwk.dfdx()
+!! - average()              -> recon1d_ppm_cwk -> recon1d_ppm.average()
+!! - f()                    -> recon1d_ppm_cwk -> recon1d_ppm.f()
+!! - dfdx()                 -> recon1d_ppm_cwk -> recon1d_ppm.dfdx()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cwk.destroy()
-!! - set_PCM_cells()       -> recon1d_ppm_cwk.set_PCM_cells()
+!! - set_PCM_cells()       -> recon1d_ppm_cwk -> recon1d_ppm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> recon1d_ppm_cwk.init()
 !! - reconstruct_parent()   -> recon1d_ppm_cwk.reconstruct()

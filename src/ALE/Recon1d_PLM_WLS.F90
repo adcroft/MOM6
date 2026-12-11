@@ -15,9 +15,9 @@ public PLM_WLS
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
+!! - average()            -> recon1d_plm.average()
 !! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - dfdx()               -> recon1d_plm.dfdx()
 !! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
@@ -36,12 +36,8 @@ contains
   procedure :: init => init
   !> Implementation of the PLM_WLS reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_WLS average over an interval [A]
-  procedure :: average => average
   !> Implementation of evaluating the PLM_WLS reconstruction at a point [A]
   procedure :: f => f
-  !> Implementation of the derivative of the PLM_WLS reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of deallocation for PLM_WLS
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PLM_WLS reconstruction
@@ -160,39 +156,6 @@ real function f(this, k, x)
   !f = this%u_mean(k) + this%slp(k) * ( x - 0.5)
 
 end function f
-
-!> Derivative of PLM_WLS reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,           intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Values at xa and xb [A]
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k)  - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
-  average = 0.5 * ( u_a + u_b )
-
-end function average
 
 !> Deallocate the PLM reconstruction
 subroutine destroy(this)

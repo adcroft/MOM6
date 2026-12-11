@@ -23,9 +23,9 @@ public PLM_CW
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - average()            -> recon1d_plm.average()
+!! - f()                  -> recon1d_plm.f()
+!! - dfdx()               -> recon1d_plm.dfdx()
 !! - x()                       *locally defined
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
@@ -41,12 +41,6 @@ contains
   procedure :: init => init
   !> Implementation of the PLM_CW reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_CW average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PLM_CW reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PLM_CW reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of solver for x: f(x)=t
   procedure :: x => x
   !> Implementation of deallocation for PLM_CW
@@ -177,38 +171,6 @@ subroutine reconstruct(this, h, u)
 
 end subroutine reconstruct
 
-!> Value of PLM_CW reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_CW), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
-
-  du = this%ur(k) - this%ul(k)
-  xc = max( 0., min( 1., x ) )
-
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
-
-end function f
-
-!> Derivative of PLM_CW reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_CW), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
 !> Solver for x such that f(x)=t
 real function x(this, k, t)
   class(PLM_CW), intent(in) :: this !< This reconstruction
@@ -233,48 +195,6 @@ real function x(this, k, t)
     if ( abs(t - this%u_mean(k)) > 0. ) x = 0.5 + slp * sign(0.5, t - this%u_mean(k))
   endif
 end function x
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_CW), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Values at xa and xb [A]
-
-  ! This form is not guaranteed to be bounded by {ul,ur}
-! u_a = this%ul(k) * ( 1. - xa ) + this%ur(k) * xa
-! u_b = this%ul(k) * ( 1. - xb ) + this%ur(k) * xb
-! average = 0.5 * ( u_a + u_b )
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! The following expression is exact at xmab=0 and xmab=1,
-  ! i.e. gives the numerically correct values.
-  ! It is not obvious that the expression is monotonic but according to
-  ! https://math.stackexchange.com/questions/907329/accurate-floating-point-linear-interpolation
-  ! it will be for the default rounding behavior. Otherwise is it
-  ! then possible this expression can be outside the range of ul and ur?
-! average = this%ul(k) * ( 1. - xmab ) + this%ur(k) * xmab
-  ! Emperically it fails the uniform value test
-
-  ! The following is more complicated but seems to ensure being within bounds.
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k)  - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
-  ! Replace xmab with -1 for xmab<0.5, 1 for xmab>=0.5
-! xmab = sign(1., xmab-0.5)
-  ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
-! average = xmab * u_b + ( 1. - xmab ) * u_a
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
-  average = 0.5 * ( u_a + u_b )
-
-end function average
 
 !> Deallocate the PLM reconstruction
 subroutine destroy(this)

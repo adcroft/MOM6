@@ -32,12 +32,13 @@ public PLM_CWK
 !! - dfdx()                 -> recon1d_plm_cw -> recon1d_plm.dfdx()
 !! - x()                    -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
-!! - unit_tests()           -> recon1d_plm_cw.unit_tests()
+!! - unit_tests()           -> recon1d_plm_cw.unit_tests() (so reports as "PLM_CW:unit_tests")
 !! - destroy()              -> recon1d_plm_cw.destroy()
 !! - set_PCM_cells()       -> recon1d_plm_cw.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
-!! - reconstruct_parent()   -> reconstruct()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_plm_cw.init()
+!! - reconstruct_parent()   -> recon1d_plm_cw.reconstruct()
 type, extends (PLM_CW) :: PLM_CWK
 
 contains

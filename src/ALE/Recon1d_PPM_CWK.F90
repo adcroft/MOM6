@@ -39,6 +39,7 @@ public PPM_CWK
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PPM) :: PPM_CWK
+
   type(PLM_CWK) :: PLM !< The PLM reconstruction used to estimate edge values
 
 contains
@@ -102,7 +103,7 @@ subroutine reconstruct(this, h, u)
   enddo
   ! Extrapolate from interior for boundary PLM slopes
   ! Note: this is not conventional but helps retain accuracy near top/bottom
-  ! boudaries and reduces the adverse influence of the boudnaries int he interior
+  ! boundaries and reduces the adverse influence of the boundaries in the interior
   ! reconstructions. The final PPM reconstruction is still bounded to PCM.
   slp(1) = 2.0 * ( this%PLM%ul(min(2,n)) - u(1) )
   slp(n) = 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) )
@@ -197,7 +198,7 @@ real function x(this, k, t)
   b = slp + a6 ! to avoid repeated computation
   c = this%ul(k) - t ! to avoid repeated computation
   if (abs(slp) > 0.) then
-    ! The max(0,..a.) here is out of an abundance of caution, but if the PPM parameters
+    ! The max(0,...) here is out of an abundance of caution, but if the PPM parameters
     ! have been made monotonic then the max is not necessary.
     sD = sqrt( max( 0., b**2 + 4. * a6 * c ) )
     ! Calculate the reciprocal of the denominator. Note: even if b=0, sign(sD,b)=sD>0.
@@ -244,7 +245,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%test( this%n /= 5, 'Setting number of levels')
   allocate( um(5), ul(5), ur(5), ull(5), urr(5) )
 
-  ! Straight line, f(x) = x , or  f(K) = 2*K
+  ! Straight line, f(x) = (3x-1)/2 , or  f(K) = 3*K - 1/2
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,4.,7.,10.,13./) )
   call test%real_arr(5, this%u_mean, (/1.,4.,7.,10.,13./), 'Setting cell values')
   !   Without PLM extrapolation we get l(2)=2 and r(4)=12 due to PLM=0 in boundary cells. -AJA
@@ -265,25 +266,25 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%dfdx(k, 0.5)
     ur(k) = this%dfdx(k, 1.)
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are PCM, so have zero slope
   call test%real_arr(5, ul, (/0.,3.,3.,3.,0./), 'dfdx on left edge')
   call test%real_arr(5, um, (/0.,3.,3.,3.,0./), 'dfdx in center')
   call test%real_arr(5, ur, (/0.,3.,3.,3.,0./), 'dfdx on right edge')
 
   do k = 1, 5
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are PCM, so return the cell mean
   call test%real_arr(5, um, (/1.,4.375,7.375,10.375,13./), 'Return interval average')
 
   if (verbose) write(stdout,'(a)') 'PPM_CWK:unit_tests testing with parabola'
 
   ! x = 2 i   i=0 at origin
-  ! f(x) = 3/4 x^2    = (2 i)^2
+  ! f(x) = 3/4 x^2    = 3 i^2
   ! f[i] = 3/4 ( 2 i - 1 )^2 on centers
   ! f[I] = 3/4 ( 2 I )^2 on edges
   ! f[i] = 1/8 [ x^3 ] for means
-  ! edges:        0,  1, 12, 27, 48, 75
+  ! edges:        0,  3, 12, 27, 48, 75
   ! means:          1,  7, 19, 37, 61
   ! centers:      0.75, 6.75, 18.75, 36.75, 60.75
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,7.,19.,37.,61./) )
@@ -309,7 +310,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   ! x = 3 i   i=0 at origin
   ! f(x) = x^2 / 3   = 3 i^2
-  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ]    i=1,2,3,4,5
+  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ] / 27    i=1,2,3,4,5
   ! means:   1, 7, 19, 37, 61
   ! edges:  0, 3, 12, 27, 48, 75
   call this%reconstruct( (/3.,3.,3.,3.,3./), (/1.,7.,19.,37.,61./) )

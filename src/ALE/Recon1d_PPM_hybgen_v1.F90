@@ -31,6 +31,7 @@ public PPM_hybgen_v1
 !! - average()                 *locally defined
 !! - f()                       *locally defined
 !! - dfdx()                 -> recon1d_ppm_cw -> recon1d_ppm.dfdx()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cw.destroy()
@@ -38,6 +39,7 @@ public PPM_hybgen_v1
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> recon1d_ppm_cw.init()
 !! - reconstruct_parent()   -> recon1d_ppm_cw.reconstruct()
+!! - min_cells()               *locally defined (two_cells)
 type, extends (PPM_CW) :: PPM_hybgen_v1
 
 contains
@@ -151,8 +153,8 @@ real function f(this, k, x)
   real,                 intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: a6 ! Colella and Woodward curvature parameter [A]
+  real :: u_a, u_b ! Two estimates of f [A]
   real :: lmx ! 1 - x [nondim]
   real :: wb ! Weight based on x [nondim]
 
@@ -167,7 +169,7 @@ real function f(this, k, x)
   u_b = this%ur(k) + lmx * ( - du + a6 * xc )
 
   ! Since u_a and u_b are both side-bounded, using weights=0 or 1 will preserve uniformity
-  wb = 0.5 + sign(0.5, xc - 0.5 ) ! = 1 @ x=0, = 0 @ x=1
+  wb = 0.5 + sign(0.5, xc - 0.5 ) ! = 0 for x<1/2, = 1 for x>=1/2
   f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
 
 end function f
@@ -194,10 +196,10 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%test( this%n /= 5, 'Setting number of levels')
   allocate( um(5), ul(5), ur(5), ull(5), urr(5) )
 
-  ! Straight line, f(x) = x , or  f(K) = 2*K
+  ! Straight line, f(x) = (3x-1)/2 , or  f(K) = 3*K - 1/2
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,4.,7.,10.,13./) )
   call test%real_arr(5, this%u_mean, (/1.,4.,7.,10.,13./), 'Setting cell values')
-  !   Without PLM extrapolation we get l(2)=2 and r(4)=12 due to PLM=0 in boundary cells. -AJA
+  !   hybgen_ppm_coefs() sets l(2)=u(1)=1 and r(4)=u(5)=13 next to the boundary cells
   call test%real_arr(5, this%ul, (/1.,1.,5.5,8.5,13./), 'Left edge values')
   call test%real_arr(5, this%ur, (/1.,5.5,8.5,13.,13./), 'Right edge values')
 
@@ -215,27 +217,28 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%dfdx(k, 0.5)
     ur(k) = this%dfdx(k, 1.)
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are PCM, and cells 2 and 4 are parabolas because l(2)=1 and r(4)=13
   call test%real_arr(5, ul, (/0.,0.,3.,9.,0./), 'dfdx on left edge')
   call test%real_arr(5, um, (/0.,4.5,3.,4.5,0./), 'dfdx in center')
   call test%real_arr(5, ur, (/0.,9.,3.,0.,0./), 'dfdx on right edge')
 
   do k = 1, 5
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are PCM, and cells 2 and 4 are parabolas because l(2)=1 and r(4)=13
   call test%real_arr(5, um, (/1.,4.84375,7.375,10.28125,13./), 'Return interval average')
 
   if (verbose) write(stdout,'(a)') 'PPM_hybgen_v1:unit_tests testing with parabola'
 
   ! x = 2 i   i=0 at origin
-  ! f(x) = 3/4 x^2    = (2 i)^2
+  ! f(x) = 3/4 x^2    = 3 i^2
   ! f[i] = 3/4 ( 2 i - 1 )^2 on centers
   ! f[I] = 3/4 ( 2 I )^2 on edges
   ! f[i] = 1/8 [ x^3 ] for means
-  ! edges:        0,  1, 12, 27, 48, 75
+  ! edges:        0,  3, 12, 27, 48, 75
   ! means:          1,  7, 19, 37, 61
-  ! cengters:      0.75, 6.75, 18.75, 36.75, 60.75
+  ! centers:      0.75, 6.75, 18.75, 36.75, 60.75
+  ! hybgen_ppm_coefs() sets l(2)=u(1) and r(4)=u(5) before limiting, so cells 2 and 4 are not exact
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,7.,19.,37.,61./) )
   do k = 1, 5
     ul(k) = this%f(k, 0.)
@@ -248,9 +251,10 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   ! x = 3 i   i=0 at origin
   ! f(x) = x^2 / 3   = 3 i^2
-  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ]    i=1,2,3,4,5
+  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ] / 27    i=1,2,3,4,5
   ! means:   1, 7, 19, 37, 61
   ! edges:  0, 3, 12, 27, 48, 75
+  ! hybgen_ppm_coefs() sets l(2)=u(1) and r(4)=u(5) before limiting, so cells 2 and 4 are not exact
   call this%reconstruct( (/3.,3.,3.,3.,3./), (/1.,7.,19.,37.,61./) )
   do k = 1, 5
     ul(k) = this%f(k, 0.)

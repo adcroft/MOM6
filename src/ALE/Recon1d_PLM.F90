@@ -136,10 +136,10 @@ real function average(this, k, xa, xb)
   ! i.e. gives the numerically correct values.
   ! It is not obvious that the expression is monotonic but according to
   ! https://math.stackexchange.com/questions/907329/accurate-floating-point-linear-interpolation
-  ! it will be for the default rounding behavior. Otherwise is it
-  ! then possible this expression can be outside the range of ul and ur?
+  ! it will be for the default rounding behavior. Otherwise, is it
+  ! possible this expression can be outside the range of ul and ur?
 ! average = this%ul(k) * ( 1. - xmab ) + this%ur(k) * xmab
-  ! Emperically it fails the uniform value test
+  ! Empirically it fails the uniform value test
 
   ! The following is more complicated but seems to ensure being within bounds.
   ! This expression for u_a can overshoot u_r but is good for xmab<<1
@@ -151,8 +151,8 @@ real function average(this, k, xa, xb)
   ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
 ! average = xmab * u_b + ( 1. - xmab ) * u_a
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
+  ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
+  ! sum be bounded? Empirically it seems to work...
   average = 0.5 * ( u_a + u_b )
 
 end function average

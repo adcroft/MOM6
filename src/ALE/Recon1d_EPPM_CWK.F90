@@ -8,6 +8,8 @@
 !! This implementation of PPM follows Colella and Woodward, 1984, using uniform thickness
 !! and with cells resorting to PCM for local extrema. First and last cells use a PLM
 !! representation with slope set by matching the edge of the first interior cell.
+!! A column of one cell is PCM. A column of two cells is the straight line (in index space)
+!! through the two cell means, i.e. the shared interface value is the average of the two means.
 module Recon1d_EPPM_CWK
 
 use numerical_testing_type, only : testing
@@ -21,7 +23,8 @@ public EPPM_CWK
 !> PPM reconstruction in index space (no grid dependence) with linear extrapolation
 !! for first and last cells.
 !!
-!! Implemented by extending recon1d_ppm_cwk.
+!! Implemented by extending recon1d_ppm_cwk. For n=1 this is PCM, and for n=2 it is the straight
+!! line through the two cell means.
 !!
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_ppm_cwk.init()
@@ -29,6 +32,7 @@ public EPPM_CWK
 !! - average()              -> recon1d_ppm_cwk -> recon1d_ppm.average()
 !! - f()                    -> recon1d_ppm_cwk -> recon1d_ppm.f()
 !! - dfdx()                 -> recon1d_ppm_cwk -> recon1d_ppm.dfdx()
+!! - x()                    -> recon1d_ppm_cwk.x()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_ppm_cwk.destroy()
@@ -49,6 +53,9 @@ end type EPPM_CWK
 contains
 
 !> Calculate a 1D EPPM_CWK reconstructions based on h(:) and u(:)
+!!
+!! For n=1 the reconstruction is PCM. For n=2 the interface value is set to the average of the
+!! two means, so that the two cells are the straight line through the two means.
 subroutine reconstruct(this, h, u)
   class(EPPM_CWK), intent(inout) :: this !< This reconstruction
   real,            intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -68,11 +75,11 @@ subroutine reconstruct(this, h, u)
 
   ! Extrapolate in first cell
   this%ur(1) = this%ul(2) ! Assume ur=ul on right edge
-  this%ul(1) = u(1) + ( u(1) - this%ur(1) ) ! Linearly extrapolat across cell
+  this%ul(1) = u(1) + ( u(1) - this%ur(1) ) ! Linearly extrapolate across cell
 
   ! Extrapolate in last cell
   this%ul(n) = this%ur(n-1) ! Assume ul=ur on left edge
-  this%ur(n) = u(n) + ( u(n) - this%ul(n) ) ! Linearly extrapolat across cell
+  this%ur(n) = u(n) + ( u(n) - this%ul(n) ) ! Linearly extrapolate across cell
 
 end subroutine reconstruct
 
@@ -98,7 +105,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%test( this%n /= 5, 'Setting number of levels')
   allocate( um(5), ul(5), ur(5), ull(5), urr(5) )
 
-  ! Straight line, f(x) = x , or  f(K) = 2*K
+  ! Straight line, f(x) = (3x-1)/2 , or  f(K) = 3*K - 1/2
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,4.,7.,10.,13./) )
   call test%real_arr(5, this%u_mean, (/1.,4.,7.,10.,13./), 'Setting cell values')
   call test%real_arr(5, this%ul, (/-0.5,2.5,5.5,8.5,11.5/), 'Left edge values')
@@ -118,27 +125,28 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%dfdx(k, 0.5)
     ur(k) = this%dfdx(k, 1.)
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are linear extrapolations, so the slope is 3 everywhere
   call test%real_arr(5, ul, (/3.,3.,3.,3.,3./), 'dfdx on left edge')
   call test%real_arr(5, um, (/3.,3.,3.,3.,3./), 'dfdx in center')
   call test%real_arr(5, ur, (/3.,3.,3.,3.,3./), 'dfdx on right edge')
 
   do k = 1, 5
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
-  ! Most of these values are affected by the PLM boundary cells
+  ! The first and last cells are linear extrapolations, so are exact for a straight line
   call test%real_arr(5, um, (/1.375,4.375,7.375,10.375,13.375/), 'Return interval average')
 
   if (verbose) write(stdout,'(a)') 'EPPM_CWK:unit_tests testing with parabola'
 
   ! x = 2 i   i=0 at origin
-  ! f(x) = 3/4 x^2    = (2 i)^2
+  ! f(x) = 3/4 x^2    = 3 i^2
   ! f[i] = 3/4 ( 2 i - 1 )^2 on centers
   ! f[I] = 3/4 ( 2 I )^2 on edges
   ! f[i] = 1/8 [ x^3 ] for means
-  ! edges:        0,  1, 12, 27, 48, 75
+  ! edges:        0,  3, 12, 27, 48, 75
   ! means:          1,  7, 19, 37, 61
   ! centers:      0.75, 6.75, 18.75, 36.75, 60.75
+  ! The first and last cells are straight lines, so their outer edges are -1 and 74, not 0 and 75
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,7.,19.,37.,61./) )
   do k = 1, 5
     ul(k) = this%f(k, 0.)
@@ -151,9 +159,10 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   ! x = 3 i   i=0 at origin
   ! f(x) = x^2 / 3   = 3 i^2
-  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ]    i=1,2,3,4,5
+  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ] / 27    i=1,2,3,4,5
   ! means:   1, 7, 19, 37, 61
   ! edges:  0, 3, 12, 27, 48, 75
+  ! The first and last cells are straight lines, so their outer edges are -1 and 74, not 0 and 75
   call this%reconstruct( (/3.,3.,3.,3.,3./), (/1.,7.,19.,37.,61./) )
   do k = 1, 5
     ul(k) = this%f(k, 0.)

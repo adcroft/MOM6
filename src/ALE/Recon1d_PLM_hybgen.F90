@@ -4,15 +4,16 @@
 
 !> Piecewise Linear Method 1D reconstruction ported from "hybgen" module in Hycom.
 !!
-!! This implementation of PLM follows Colella and Woodward, 1984, with cells resorting to PCM for
-!! extrema including first and last cells in column. The cell-wise reconstructions are limited so
-!! that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
+!! This implementation of PLM uses the hybgen estimate of the slope, h_c / ( h_c + (h_l + h_r)/2 ) * (u_r - u_l),
+!! which equals the second order slope of Colella and Woodward, 1984, only for uniform resolution.
+!! Cells resort to PCM for extrema including first and last cells in column. The cell-wise reconstructions are
+!! limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
 !! limiter yields monotonicity for the CFL<1 transport problem where parts of a cell can only move
 !! to a neighboring cell, but does not yield monotonic profiles for the general remapping problem.
 !! The first and last cells are always limited to PCM.
 !!
 !! The mom_hybgen_remap.hybgen_plm_coefs() function calculates PLM coefficients numerically
-!! equiavalent to the recon1d_plm_hybgen module (this implementation).
+!! equivalent to the recon1d_plm_hybgen module (this implementation).
 module Recon1d_PLM_hybgen
 
 use numerical_testing_type, only : testing
@@ -32,12 +33,13 @@ public PLM_hybgen
 !! - average()            -> recon1d_plm.average()
 !! - f()                  -> recon1d_plm.f()
 !! - dfdx()               -> recon1d_plm.dfdx()
-!! - x()                    -> recon1d_plm_cw.x()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM) :: PLM_hybgen
@@ -104,7 +106,6 @@ subroutine reconstruct(this, h, u)
   real :: u_min, u_max ! Minimum and maximum value across cell [A]
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_c0 ! Thickness of center with h_neglect added [H]
   integer :: k, n
 
   n = this%n
@@ -131,16 +132,10 @@ subroutine reconstruct(this, h, u)
     h_l = h(k-1)
     h_c = h(k)
     h_r = h(k+1)
-    ! Avoids division by zero
-    h_c0 = h_c + this%h_neglect
 
-    ! This is the second order slope given by equation 1.7 of
-    ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
-    ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
-    sigma_c = ( h_c / ( h_c0 + ( h_l + h_r ) ) ) * ( &
-                  ( 2.*h_l + h_c ) / ( h_r + h_c0 ) * sigma_r &
-                + ( 2.*h_r + h_c ) / ( h_l + h_c0 ) * sigma_l )
+    ! The hybgen slope. For uniform resolution it simplifies to ( u_r - u_l )/2, the same as
+    ! the second order slope given by equation 1.7 of Piecewise Parabolic Method, Colella and
+    ! Woodward (1984), http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     if (h_c <= this%h_neglect) then
       sigma_c = 0.
     else
@@ -160,19 +155,10 @@ subroutine reconstruct(this, h, u)
       slp = 0.0
     endif
 
-    ! Left edge
-    u_min = min( u_c, u_l )
-    u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
-    this%ul(k) = max( min( u_l, u_max), u_min )
-    this%ul(k) = u_l
-
-    ! Right edge
-    u_min = min( u_c, u_r )
-    u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
-    this%ur(k) = max( min( u_r, u_max), u_min )
-    this%ur(k) = u_r
+    ! Edge values are u_c -/+ slp/2, without clipping, as in the OM4-era PLM_HYBGEN scheme.
+    ! The limited slope already bounds the edges by the neighboring means, up to round-off.
+    this%ul(k) = u_c - 0.5 * slp
+    this%ur(k) = u_c + 0.5 * slp
   enddo
 
   ! Boundary cells use PCM
@@ -205,7 +191,7 @@ subroutine set_PCM_cells(this, PCM_cell)
 
 end subroutine set_PCM_cells
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs PLM_hybgen reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(PLM_hybgen), intent(inout) :: this    !< This reconstruction
   logical,       intent(in)    :: verbose !< True, if verbose
@@ -257,7 +243,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%x(3,7.), 1., 'f-1(3,7)=1')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -267,12 +253,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
+  ! These values lead to non-monotonic reconstructions which are
   ! valid for transport problems but not always appropriate for
   ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! The unlimited slopes are -, 2, 2, - and the limited
+  ! slopes are 0, 2, 2, 0 so everywhere the reconstructions
+  ! are bounded by neighbors but ur(2)=4 and ul(3)=3 are out-of-order.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

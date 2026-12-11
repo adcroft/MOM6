@@ -9,7 +9,7 @@
 !! further limited to ensure the edge values moving across cell boundaries are monotone.
 !! The first and last cells are always limited to PCM.
 !!
-!! This differs from recon1d_mplm_wa_poly in the internally not polynomial representations
+!! This differs from recon1d_mplm_wa_poly in that internally no polynomial representations
 !! are referred to.
 module Recon1d_MPLM_WA
 
@@ -28,11 +28,13 @@ public MPLM_WA
 !! - average()              -> recon1d_plm_cw -> recon1d_plm.average()
 !! - f()                    -> recon1d_plm_cw -> recon1d_plm.f()
 !! - dfdx()                 -> recon1d_plm_cw -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_plm_cw.destroy()
 !! - set_PCM_cells()       -> recon1d_plm_cw.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_plm_cw           -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_CW) :: MPLM_WA
@@ -71,7 +73,7 @@ subroutine init(this, n, h_neglect, check)
 
 end subroutine init
 
-!> Calculate a 1D PLM reconstructions based on h(:) and u(:)
+!> Calculate a 1D MPLM_WA reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
   class(MPLM_WA), intent(inout) :: this !< This reconstruction
   real,           intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -94,7 +96,7 @@ subroutine reconstruct(this, h, u)
     slp(k) = PLM_slope_wa(h(k-1), h(k), h(k+1), this%h_neglect, u(k-1), u(k), u(k+1))
   enddo ! end loop on interior cells
 
-  ! Boundary cells use PCM. Extrapolation is handled after monotonization.
+  ! Boundary cells use PCM.
   slp(1) = 0.
   slp(n) = 0.
 
@@ -156,14 +158,14 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
     ! two cell averages spanning the edge.
     PLM_slope_wa = sign( min( abs(sigma_c), 2.*min( u_c - u_min, u_max - u_c ) ), sigma_c )
   else
-    ! Extrema in the mean values require a PCM reconstruction avoid generating
+    ! Extrema in the mean values require a PCM reconstruction to avoid generating
     ! larger extreme values.
     PLM_slope_wa = 0.0
   endif
 
 end function PLM_slope_wa
 
-!> Returns a limited PLM slope following Colella and Woodward 1984, in the same
+!> Returns a monotonized PLM slope following White and Adcroft, 2008, in the same
 !! arbitrary units as the input values [A].
 real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   real, intent(in) :: u_l !< Value of left cell in arbitrary units [A]
@@ -173,11 +175,11 @@ real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   real, intent(in) :: s_c !< PLM slope of center cell [A]
   real, intent(in) :: s_r !< PLM slope of right cell [A]
   ! Local variables
-  real :: neighbor_edge ! Edge value of nieghbor cell [A]
+  real :: neighbor_edge ! Edge value of neighbor cell [A]
   real :: this_edge ! Edge value of this cell [A]
   real :: slp ! Magnitude of PLM central slope [A]
 
-  ! Comparison are made assuming +ve slopes
+  ! Comparisons are made assuming +ve slopes
   slp = abs(s_c)
 
   ! Check that left edge is between right edge of cell to the left and this cell mean
@@ -202,7 +204,7 @@ real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
 
 end function PLM_monotonized_slope
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs MPLM_WA reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(MPLM_WA), intent(inout) :: this    !< This reconstruction
   logical,        intent(in)    :: verbose !< True, if verbose
@@ -245,7 +247,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/0.,2.,0./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 

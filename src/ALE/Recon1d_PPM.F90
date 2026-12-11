@@ -91,8 +91,8 @@ real function f(this, k, x)
   real,       intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: a6 ! Colella and Woodward curvature parameter [A]
+  real :: u_a, u_b ! Two estimates of f [A]
   real :: lmx ! 1 - x [nondim]
   real :: wb ! Weight based on x [nondim]
 
@@ -120,7 +120,7 @@ real function dfdx(this, k, x)
   real,       intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
+  real :: a6 ! Colella and Woodward curvature parameter [A]
 
   du = this%ur(k) - this%ul(k)
   a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
@@ -136,7 +136,7 @@ real function average(this, k, xa, xb)
   integer,    intent(in) :: k    !< Cell number
   real,       intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
   real,       intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xapxb                      ! A sum of fracional positions [nondim]
+  real :: xapxb                      ! A sum of fractional positions [nondim]
   real :: mx, Ya, Yb, my             ! Various fractional positions [nondim]
   real :: u_a, u_b                   ! Values at xa and xb [A]
   real :: xa2pxb2,  xa2b2ab, Ya2b2ab ! Sums of squared fractional positions [nondim]

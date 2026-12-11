@@ -30,11 +30,13 @@ public PLM_hybgen_poly
 !! - average()                 *locally defined
 !! - f()                       *locally defined
 !! - dfdx()                 -> recon1d_plm_hybgen -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm_hybgen -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
-!! - unit_tests()           -> recon1d_plm_hybgen.unit_tests()
+!! - unit_tests()           -> recon1d_plm_hybgen.unit_tests() (so reports as "PLM_hybgen:unit_tests")
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> recon1d_plm_hybgen.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_hybgen) :: PLM_hybgen_poly

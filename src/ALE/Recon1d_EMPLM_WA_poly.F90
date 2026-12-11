@@ -4,7 +4,7 @@
 
 !> Extrapolated-Monotonized Piecewise Linear Method 1D reconstruction
 !!
-!! This extends MPLM_poly, following White and Adcroft, 2008 \cite white2008, by extraplating for the slopes of the
+!! This extends MPLM_WA_poly, following White and Adcroft, 2008 \cite white2008, by extrapolating for the slopes of the
 !! first and last cells. This extrapolation is used by White et al., 2009, during grid-generation.
 !!
 !! This stores and evaluates the reconstruction using a polynomial representation which is not preferred
@@ -23,17 +23,19 @@ public EMPLM_WA_poly
 !!
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
-!! - reconstruct()          -> recon1d_mplm_wa_poly.reconstruct()
+!! - reconstruct()             *locally defined
 !! - average()              -> recon1d_mplm_wa_poly.average()
 !! - f()                    -> recon1d_mplm_wa_poly.f()
 !! - dfdx()                 -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa -> recon1d_plm_cw.destroy()
 !! - set_PCM_cells()       -> recon1d_mplm_wa_poly.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa.init()
-!! - reconstruct_parent()   -> recon1d_mplm_wa_poly           -> recon1d_mplm_wa.reconstruct()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_mplm_wa_poly.init()
+!! - reconstruct_parent()   -> recon1d_mplm_wa_poly.reconstruct()
 type, extends (MPLM_WA_poly) :: EMPLM_WA_poly
 
 contains
@@ -83,7 +85,7 @@ subroutine reconstruct(this, h, u)
   real :: edge_values(this%n,2) ! Edge values [A]
   integer :: k, n
 
-  ! Use parent (MPLM_WA) reconstruction
+  ! Use parent (MPLM_WA_poly) reconstruction
   call this%reconstruct_parent(h, u)
 
   n = this%n
@@ -102,7 +104,7 @@ subroutine reconstruct(this, h, u)
 end subroutine reconstruct
 
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs EMPLM_WA_poly reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(EMPLM_WA_poly), intent(inout) :: this    !< This reconstruction
   logical,              intent(in)    :: verbose !< True, if verbose
@@ -144,7 +146,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/2.,2.,2./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.25,3.25,5.25/), 'Return interval average')
 

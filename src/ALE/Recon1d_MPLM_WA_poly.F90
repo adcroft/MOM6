@@ -29,11 +29,13 @@ public MPLM_WA_poly
 !! - average()                 *locally defined
 !! - f()                       *locally defined
 !! - dfdx()                 -> recon1d_mplm_wa   -> recon1d_plm_cw -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_mplm_wa   -> recon1d_plm_cw.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_mplm_wa   -> recon1d_plm_cw.destroy()
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (MPLM_WA) :: MPLM_WA_poly
@@ -184,7 +186,7 @@ subroutine set_PCM_cells(this, PCM_cell)
 
 end subroutine set_PCM_cells
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs MPLM_WA_poly reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(MPLM_WA_poly), intent(inout) :: this    !< This reconstruction
   logical,             intent(in)    :: verbose !< True, if verbose
@@ -226,7 +228,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/0.,2.,0./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 

@@ -32,6 +32,7 @@ public PLM_CW
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM) :: PLM_CW
@@ -129,7 +130,7 @@ subroutine reconstruct(this, h, u)
 
     ! This is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
+    ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
     ! The two weighted differences are evaluated in separate statements so that neither product
     ! can be fused with the sum (FMA), which would make the slope of a reflected column differ
@@ -220,7 +221,7 @@ subroutine set_PCM_cells(this, PCM_cell)
 
 end subroutine set_PCM_cells
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs PLM_CW reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(PLM_CW), intent(inout) :: this    !< This reconstruction
   logical,       intent(in)    :: verbose !< True, if verbose
@@ -272,7 +273,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%x(3,7.), 1., 'f-1(3,7)=1')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -282,12 +283,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
+  ! These values lead to non-monotonic reconstructions which are
   ! valid for transport problems but not always appropriate for
   ! remapping to arbitrary resolution grids.
   ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! slopes are 0, 2, 2, 0 so everywhere the reconstructions
+  ! are bounded by neighbors but ur(2)=4 and ul(3)=3 are out-of-order.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)

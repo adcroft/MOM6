@@ -168,6 +168,7 @@ real function average(this, k, xa, xb)
   real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
   real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
   real :: u_a, u_b ! Values at xa and xb [A]
+  real :: p_a, p_b ! Changes from the edge values to u_a and u_b [A]
 
   ! This form is not guaranteed to be bounded by {ul,ur}
 ! u_a = this%ul(k) * ( 1. - xa ) + this%ur(k) * xa
@@ -175,7 +176,7 @@ real function average(this, k, xa, xb)
 ! average = 0.5 * ( u_a + u_b )
 
   ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
+  xmab = ( 0.5 * ( xa + xb ) )
 
   ! The following expression is exact at xmab=0 and xmab=1,
   ! i.e. gives the numerically correct values.
@@ -188,9 +189,13 @@ real function average(this, k, xa, xb)
 
   ! The following is more complicated but seems to ensure being within bounds.
   ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k)  - this%ul(k) ) * xmab
+  ! The products are in separate statements from the sums so that they are not contracted
+  ! into fused multiply-adds, which some compilers do despite parentheses
+  p_a = ( ( this%ur(k)  - this%ul(k) ) * xmab )
+  u_a = ( this%ul(k) + p_a )
   ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
+  p_b = ( ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab ) )
+  u_b = ( this%ur(k) + p_b )
   ! Replace xmab with -1 for xmab<0.5, 1 for xmab>=0.5
 ! xmab = sign(1., xmab-0.5)
   ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
@@ -198,7 +203,7 @@ real function average(this, k, xa, xb)
 
   ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
   ! sum be bounded? Empirically it seems to work...
-  average = 0.5 * ( u_a + u_b )
+  average = ( 0.5 * ( u_a + u_b ) )
 
 end function average
 
@@ -213,25 +218,30 @@ real function f(this, k, x)
   real :: um ! Mid-cell value, symmetric in the two estimates [A]
   real :: lmx ! 1 - x [nondim]
   real :: wb ! Weight based on x [nondim]
+  real :: p_a, p_b ! Changes from the edge values to u_a and u_b [A]
 
-  du = this%ur(k) - this%ul(k)
+  du = ( this%ur(k) - this%ul(k) )
   xc = max( 0., min( 1., x ) )
-  lmx = 1.0 - xc
+  lmx = ( 1.0 - xc )
 
   ! The two estimates at x=1/2 can differ in the last bit, so um is their average
-  um = 0.5 * ( ( this%ul(k) + 0.5 * du ) + ( this%ur(k) - 0.5 * du ) )
+  um = ( 0.5 * ( ( this%ul(k) + ( 0.5 * du ) ) + ( this%ur(k) - ( 0.5 * du ) ) ) )
 
-  ! This expression for u_a is exact at x=0 and good for x<<1, bounded between ul and um
-  u_a = this%ul(k) + ( xc * du )
+  ! This expression for u_a is exact at x=0 and good for x<<1, bounded between ul and um.
+  ! The products are in separate statements from the sums so that they are not contracted
+  ! into fused multiply-adds, which some compilers do despite parentheses
+  p_a = ( xc * du )
+  u_a = ( this%ul(k) + p_a )
   u_a = max( min( this%ul(k), um ), min( max( this%ul(k), um ), u_a ) )
   ! This expression for u_b is exact at x=1 and good for 1-x<<1, bounded between um and ur
-  u_b = this%ur(k) - ( lmx * du )
+  p_b = ( lmx * du )
+  u_b = ( this%ur(k) - p_b )
   u_b = max( min( this%ur(k), um ), min( max( this%ur(k), um ), u_b ) )
 
   ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric
   ! and f(k,0.) and f(k,1.) are bitwise equal to the edge values.
-  wb = 0.5 + 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) )
-  f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
+  wb = ( 0.5 + ( 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) ) ) )
+  f = ( ( ( 1. - wb ) * u_a ) + ( wb * u_b ) )
 
 end function f
 
@@ -241,7 +251,7 @@ real function dfdx(this, k, x)
   integer,       intent(in) :: k    !< Cell number
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
 
-  dfdx = this%ur(k) - this%ul(k)
+  dfdx = ( this%ur(k) - this%ul(k) )
 
 end function dfdx
 

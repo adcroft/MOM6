@@ -283,8 +283,9 @@ end function x
 !! indices isrc_start, isrc_end, isub_src provide this mapping, and are
 !! calculated in MOM_remapping
 !!
-!! This follows mom_remapping::remap_src_to_sub_grid(). The reconstructions that reproduce the
-!! OM4-era schemes call remap_to_sub_grid_legacy() instead.
+!! This is the algorithm of mom_remapping::remap_src_to_sub_grid(), with each sum parenthesized so
+!! that, with -fprotect-parens, optimizations do not change the order in which it is evaluated. The
+!! reconstructions that reproduce the OM4-era schemes call remap_to_sub_grid_legacy() instead.
 subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
                                    isrc_start, isrc_end, isrc_max, isub_src, &
                                    u_sub, uh_sub, u02_err)
@@ -343,7 +344,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
     ! Evaluate average and integral for sub-cell i_sub.
     ! Integral is over distance dh but expressed in terms of non-dimensional
     ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-    dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+    dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
     if (h0(i0)>0.) then
       ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
       xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
@@ -373,7 +374,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! Evaluate average and integral for sub-cell i_sub.
   ! Integral is over distance dh but expressed in terms of non-dimensional
   ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-  dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+  dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
   if (h0(i0)>0.) then
     ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
     xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
@@ -397,10 +398,10 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
       ! duh will be the sum of sub-cell integrals within the source cell except for the thickest sub-cell.
       duh = 0.
       do i_sub = isrc_start(i0), isrc_end(i0)
-        if (i_sub /= i_max) duh = duh + uh_sub(i_sub)
+        if (i_sub /= i_max) duh = ( duh + uh_sub(i_sub) )
       enddo
-      uh_sub(i_max) = u0(i0)*h0(i0) - duh
-      u02_err = u02_err + max( abs(uh_sub(i_max)), abs(u0(i0)*h0(i0)), abs(duh) )
+      uh_sub(i_max) = ( u0(i0)*h0(i0) ) - duh
+      u02_err = ( u02_err + max( abs(uh_sub(i_max)), abs(u0(i0)*h0(i0)), abs(duh) ) )
     endif
   enddo
 

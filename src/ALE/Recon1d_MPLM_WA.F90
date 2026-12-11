@@ -132,8 +132,8 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
   real :: u_min, u_max ! Minimum and maximum value across cell [A]
 
   ! Side differences
-  sigma_r = u_r - u_c
-  sigma_l = u_c - u_l
+  sigma_r = ( u_r - u_c )
+  sigma_l = ( u_c - u_l )
 
   ! Quasi-second order difference
   ! The sum of thicknesses is ordered so that it is unchanged by reflection, which exchanges h_l and h_r
@@ -172,20 +172,20 @@ real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   slp = abs(s_c)
 
   ! Check that left edge is between right edge of cell to the left and this cell mean
-  neighbor_edge = u_l + 0.5 * s_l
-  this_edge = u_c - 0.5 * s_c
+  neighbor_edge = ( u_l + ( 0.5 * s_l ) )
+  this_edge = ( u_c - ( 0.5 * s_c ) )
   if ( ( this_edge - neighbor_edge ) * ( u_c - this_edge ) < 0. ) then
     ! Using the midpoint works because the neighbor is similarly adjusted
-    this_edge = 0.5 * ( this_edge + neighbor_edge )
+    this_edge = ( 0.5 * ( this_edge + neighbor_edge ) )
     slp = min( slp, abs( this_edge - u_c ) * 2. )
   endif
 
   ! Check that right edge is between left edge of cell to the right and this cell mean
-  neighbor_edge = u_r - 0.5 * s_r
-  this_edge = u_c + 0.5 * s_c
+  neighbor_edge = ( u_r - ( 0.5 * s_r ) )
+  this_edge = ( u_c + ( 0.5 * s_c ) )
   if ( ( this_edge - u_c ) * ( neighbor_edge - this_edge ) < 0. ) then
     ! Using the midpoint works because the neighbor is similarly adjusted
-    this_edge = 0.5 * ( this_edge + neighbor_edge )
+    this_edge = ( 0.5 * ( this_edge + neighbor_edge ) )
     slp = min( slp, abs( this_edge - u_c ) * 2. )
   endif
 

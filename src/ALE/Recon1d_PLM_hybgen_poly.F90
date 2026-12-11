@@ -142,6 +142,8 @@ real function average(this, k, xa, xb)
   real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
 
   if (xb > xa) then
+    ! The expressions of the OM4-era scheme, kept unparenthesized so that this reproduces it
+    ! even with optimizations that contract or reorder them
     xmab = 0.5 * ( xa + xb )
     average = this%ul(k) + xmab * this%slp(k)
   else ! Point value, using the same expressions as the OM4-era average_value_ppoly()

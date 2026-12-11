@@ -82,6 +82,7 @@ subroutine reconstruct(this, h, u)
   real :: slope_h2 ! Twice the difference between cell center and 2nd order edge value [A]
   real :: slope_e ! Twice the difference between cell center and neighbor edge value [A]
   real :: hn, hc ! Neighbor and central cell thicknesses, at least h_neglect [H]
+  real :: uh_n, uh_c ! Neighbor and central cell means times the other cell's thickness [A H]
   real :: u_min, u_max ! Working values for bounding edge values [A]
   real :: ul_2, ur_nm1 ! The parent's edge values of the neighbors of the first and last cells [A]
 
@@ -100,15 +101,19 @@ subroutine reconstruct(this, h, u)
   ! Avoid division by zero for vanished cells
   hn = max( h(2), this%h_neglect )
   hc = max( h(1), this%h_neglect )
-  edge_h2 = ( ( ( u(2) * hc ) + ( u(1) * hn ) ) * ( 1.0 / ( hn + hc ) ) )
-  slope_h2 = 2.0 * ( edge_h2 - u(1) )
-  slope_e = 2.0 * ( ul_2 - u(1) )
+  ! The products are in separate statements from their sum so that they are not contracted
+  ! into a fused multiply-add, which some compilers do despite parentheses
+  uh_n = ( u(2) * hc )
+  uh_c = ( u(1) * hn )
+  edge_h2 = ( ( uh_n + uh_c ) * ( 1.0 / ( hn + hc ) ) )
+  slope_h2 = ( 2.0 * ( edge_h2 - u(1) ) )
+  slope_e = ( 2.0 * ( ul_2 - u(1) ) )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(2) - u(1) )
-  edge_h2 = u(1) + 0.5 * slope
+  edge_h2 = ( u(1) + ( 0.5 * slope ) )
   u_min = min( ul_2, u(1) )
   u_max = max( ul_2, u(1) )
   this%ur(1) = max( u_min, min( u_max, edge_h2 ) )
-  this%ul(1) = u(1) - 0.5 * slope
+  this%ul(1) = ( u(1) - ( 0.5 * slope ) )
   ! The following earlier algorithm, using PLM_extrapolate_slope(), is no longer used
 ! slope = - PLM_extrapolate_slope( h(2), h(1), this%h_neglect, this%ul(2), u(1) )
 ! this%ul(1) = u(1) - 0.5 * slope
@@ -118,15 +123,17 @@ subroutine reconstruct(this, h, u)
   ! Avoid division by zero for vanished cells
   hn = max( h(n-1), this%h_neglect )
   hc = max( h(n), this%h_neglect )
-  edge_h2 = ( ( ( u(n-1) * hc ) + ( u(n) * hn ) ) * ( 1.0 / ( hn + hc ) ) )
-  slope_h2 = 2.0 * ( u(n) - edge_h2 )
-  slope_e = 2.0 * ( u(n) - ur_nm1 )
+  uh_n = ( u(n-1) * hc )
+  uh_c = ( u(n) * hn )
+  edge_h2 = ( ( uh_n + uh_c ) * ( 1.0 / ( hn + hc ) ) )
+  slope_h2 = ( 2.0 * ( u(n) - edge_h2 ) )
+  slope_e = ( 2.0 * ( u(n) - ur_nm1 ) )
   slope = sign( min( abs(slope_h2), abs(slope_e) ), u(n) - u(n-1) )
-  edge_h2 = u(n) - 0.5 * slope
+  edge_h2 = ( u(n) - ( 0.5 * slope ) )
   u_min = min( ur_nm1, u(n) )
   u_max = max( ur_nm1, u(n) )
   this%ul(n) = max( u_min, min( u_max, edge_h2 ) )
-  this%ur(n) = u(n) + 0.5 * slope
+  this%ur(n) = ( u(n) + ( 0.5 * slope ) )
   ! The following earlier algorithm, using PLM_extrapolate_slope(), is no longer used
 ! slope = PLM_extrapolate_slope( h(n-1), h(n), this%h_neglect, this%ur(n-1), u(n) )
 ! this%ul(n) = u(n) - 0.5 * slope
@@ -153,9 +160,9 @@ real elemental pure function PLM_extrapolate_slope(h_l, h_c, h_neglect, u_l, u_c
   hc = max( h_c, h_neglect )
 
   ! The h2 scheme is used to compute the left edge value
-  left_edge = (u_l*hc + u_c*hl) / (hl + hc)
+  left_edge = ( (( u_l*hc ) + ( u_c*hl )) / (hl + hc) )
 
-  PLM_extrapolate_slope = 2.0 * ( u_c - left_edge )
+  PLM_extrapolate_slope = ( 2.0 * ( u_c - left_edge ) )
 
 end function PLM_extrapolate_slope
 

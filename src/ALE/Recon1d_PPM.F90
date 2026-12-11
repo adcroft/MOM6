@@ -85,6 +85,9 @@ subroutine PPM_init(this, n, h_neglect, check)
 end subroutine PPM_init
 
 !> Value of PPM reconstruction at a point in cell k [A]
+!!
+!! The products are in separate statements from the sums so that they are not contracted
+!! into fused multiply-adds, which some compilers do despite parentheses.
 real function f(this, k, x)
   class(PPM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
@@ -95,21 +98,26 @@ real function f(this, k, x)
   real :: u_a, u_b ! Two estimates of f [A]
   real :: lmx ! 1 - x [nondim]
   real :: wb ! Weight based on x [nondim]
+  real :: p_a, p_b ! Products that are added to other terms [A]
 
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
+  du = ( this%ur(k) - this%ul(k) )
+  a6 = ( 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) ) )
   xc = max( 0., min( 1., x ) )
-  lmx = 1.0 - xc
+  lmx = ( 1.0 - xc )
 
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + xc * ( du + a6 * lmx )
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + lmx * ( - du + a6 * xc )
+  ! This expression for u_a, ul + x * ( du + a6 * ( 1 - x ) ), is good for x<<1.
+  ! The edge values and a6 are bounded by reconstruct() so u_a needs no further bounding.
+  p_a = ( a6 * lmx )
+  p_a = ( xc * ( du + p_a ) )
+  u_a = ( this%ul(k) + p_a )
+  ! This expression for u_b, ur + ( 1 - x ) * ( - du + a6 * x ), is good for 1-x<<1.
+  p_b = ( a6 * xc )
+  p_b = ( lmx * ( - du + p_b ) )
+  u_b = ( this%ur(k) + p_b )
 
-  ! Since u_a and u_b are both side-bounded, using weights=0 or 1 will preserve uniformity.
   ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric.
-  wb = 0.5 + 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) )
-  f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
+  wb = ( 0.5 + ( 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) ) ) )
+  f = ( ( ( 1. - wb ) * u_a ) + ( wb * u_b ) )
 
 end function f
 
@@ -121,50 +129,69 @@ real function dfdx(this, k, x)
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
   real :: a6 ! Colella and Woodward curvature parameter [A]
+  real :: p6 ! The curvature contribution to the derivative [A]
 
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
+  du = ( this%ur(k) - this%ul(k) )
+  a6 = ( 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) ) )
   xc = max( 0., min( 1., x ) )
 
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
+  ! The product is in a separate statement from the sum so that it is not contracted into a
+  ! fused multiply-add, which some compilers do despite parentheses
+  p6 = ( a6 * ( ( 2.0 * xc ) - 1.0 ) )
+  dfdx = ( du + p6 )
 
 end function dfdx
 
 !> Average between xa and xb for cell k of a 1D PPM reconstruction [A]
+!!
+!! The products are in separate statements from the sums so that they are not contracted
+!! into fused multiply-adds, which some compilers do despite parentheses.
 real function average(this, k, xa, xb)
   class(PPM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
   real,       intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
   real,       intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xapxb                      ! A sum of fractional positions [nondim]
   real :: mx, Ya, Yb, my             ! Various fractional positions [nondim]
-  real :: u_a, u_b                   ! Values at xa and xb [A]
-  real :: xa2pxb2,  xa2b2ab, Ya2b2ab ! Sums of squared fractional positions [nondim]
+  real :: xa2b2ab, Ya2b2ab           ! Sums of squared fractional positions [nondim]
+  real :: q_a, q_b, q_ab             ! Products of fractional positions [nondim]
+  real :: q_3                        ! Three times a sum of fractional positions [nondim]
   real :: a_L, a_R, u_c, a_c         ! Values of the polynomial at various locations [A]
+  real :: p_s, p_c                   ! Slope and curvature contributions to the average [A]
   real :: u_L, u_R                   ! Averages expressed from the left and right edges [A]
   real :: w_R                        ! Weight of u_R [nondim]
 
-  mx = 0.5 * ( xa + xb )
+  mx = ( 0.5 * ( xa + xb ) )
   a_L = this%ul(k)
   a_R = this%ur(k)
   u_c = this%u_mean(k)
-  a_c = 0.5 * ( ( u_c - a_L ) + ( u_c - a_R ) ) ! a_6 / 6
+  a_c = ( 0.5 * ( ( u_c - a_L ) + ( u_c - a_R ) ) ) ! a_6 / 6
   ! Both forms are evaluated and weighted 1 and 0, or 1/2 and 1/2 for intervals centered on
   ! x=1/2, so that the average is reflection symmetric
-  ! This integration of the PPM reconstruction is expressed in distances from the left edge
-  xa2b2ab = (xa * xa + xb * xb) + xa * xb
-  u_L = a_L + ( ( a_R - a_L ) * mx &
-              + a_c * ( 3. * ( xb + xa ) - 2. * xa2b2ab ) )
+  ! This integration of the PPM reconstruction is expressed in distances from the left edge,
+  ! as a_L + ( a_R - a_L ) * mx + a_c * ( 3 ( xb + xa ) - 2 ( xa^2 + xb^2 + xa xb ) )
+  q_a = ( xa * xa )
+  q_b = ( xb * xb )
+  q_ab = ( xa * xb )
+  xa2b2ab = ( ( q_a + q_b ) + q_ab )
+  q_3 = ( 3. * ( xb + xa ) )
+  p_s = ( ( a_R - a_L ) * mx )
+  p_c = ( a_c * ( q_3 - ( 2. * xa2b2ab ) ) )
+  u_L = ( a_L + ( p_s + p_c ) )
   ! This integration of the PPM reconstruction is expressed in distances from the right edge
-  Ya = 1. - xa
-  Yb = 1. - xb
-  my = 0.5 * ( Ya + Yb )
-  Ya2b2ab = (Ya * Ya + Yb * Yb) + Ya * Yb
-  u_R = a_R + ( ( a_L - a_R ) * my &
-              + a_c * ( 3. * ( Yb + Ya ) - 2. * Ya2b2ab ) )
+  Ya = ( 1. - xa )
+  Yb = ( 1. - xb )
+  my = ( 0.5 * ( Ya + Yb ) )
+  q_a = ( Ya * Ya )
+  q_b = ( Yb * Yb )
+  q_ab = ( Ya * Yb )
+  Ya2b2ab = ( ( q_a + q_b ) + q_ab )
+  q_3 = ( 3. * ( Yb + Ya ) )
+  p_s = ( ( a_L - a_R ) * my )
+  p_c = ( a_c * ( q_3 - ( 2. * Ya2b2ab ) ) )
+  u_R = ( a_R + ( p_s + p_c ) )
   ! The weight of u_R is 0 for mx<1/2, 1 for mx>1/2, and 1/2 at mx=1/2
-  w_R = 0.5 + 0.25 * ( sign(1., mx - 0.5) - sign(1., 0.5 - mx) )
-  average = ( 1. - w_R ) * u_L + w_R * u_R
+  w_R = ( 0.5 + ( 0.25 * ( sign(1., mx - 0.5) - sign(1., 0.5 - mx) ) ) )
+  average = ( ( ( 1. - w_R ) * u_L ) + ( w_R * u_R ) )
 
 end function average
 

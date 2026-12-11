@@ -69,17 +69,17 @@ subroutine reconstruct(this, h, u)
 
   if (n == 1) return ! A single cell is PCM
   if (n == 2) then ! The interface value of a straight line through the two means
-    this%ur(1) = 0.5 * ( u(1) + u(2) )
+    this%ur(1) = ( 0.5 * ( u(1) + u(2) ) )
     this%ul(2) = this%ur(1)
   endif
 
   ! Extrapolate in first cell
   this%ur(1) = this%ul(2) ! Assume ur=ul on right edge
-  this%ul(1) = u(1) + ( u(1) - this%ur(1) ) ! Linearly extrapolate across cell
+  this%ul(1) = ( u(1) + ( u(1) - this%ur(1) ) ) ! Linearly extrapolate across cell
 
   ! Extrapolate in last cell
   this%ul(n) = this%ur(n-1) ! Assume ul=ur on left edge
-  this%ur(n) = u(n) + ( u(n) - this%ul(n) ) ! Linearly extrapolate across cell
+  this%ur(n) = ( u(n) + ( u(n) - this%ul(n) ) ) ! Linearly extrapolate across cell
 
 end subroutine reconstruct
 

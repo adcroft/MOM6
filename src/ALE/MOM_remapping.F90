@@ -1279,20 +1279,24 @@ subroutine remap_sub_to_tgt_grid(n0, n1, h1, h_sub, u_sub, uh_sub, &
           u1min = min(u1min, u_sub(i_sub))
           u1max = max(u1max, u_sub(i_sub))
         endif
-        dh = dh + h_sub(i_sub)
+        dh = ( dh + h_sub(i_sub) )
         ! Ideally u_ref would be already be substracted in uh_sub
-        duh = duh + ( uh_sub(i_sub) - h_sub(i_sub) * u_ref )
+        duh = ( duh + ( uh_sub(i_sub) - ( h_sub(i_sub) * u_ref ) ) )
         ! This accumulates the contribution to the error bound for the sum of u*h
-        uh_err = uh_err + max(abs(duh),abs(uh_sub(i_sub)))*epsilon(duh)
+        uh_err = ( uh_err + ( max(abs(duh),abs(uh_sub(i_sub)))*epsilon(duh) ) )
       enddo
-      u1(i1) = duh / dh + u_ref
+      if (offset_summation) then
+        u1(i1) = ( duh / dh ) + u_ref
+      else
+        u1(i1) = duh / dh
+      endif
       ! This is the contribution from the division to the error bound for the sum of u*h
-      uh_err = uh_err + abs(duh)*epsilon(duh)
+      uh_err = ( uh_err + ( abs(duh)*epsilon(duh) ) )
       if (force_bounds_in_target) then
         u_orig = u1(i1)
         u1(i1) = max(u1min, min(u1max, u1(i1)))
         ! Adjusting to be bounded contributes to the error for the sum of u*h
-        uh_err = uh_err + dh*abs( u1(i1)-u_orig )
+        uh_err = ( uh_err + ( dh*abs( u1(i1)-u_orig ) ) )
       endif
     else
       u1(i1) = u_sub(itgt_start(i1))

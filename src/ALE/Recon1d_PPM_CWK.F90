@@ -91,6 +91,7 @@ subroutine reconstruct(this, h, u)
   real :: a6 ! Colella and Woodward curvature [A]
   real :: du ! Difference between edges across cell [A]
   real :: slp(this%n) ! PLM slope [A]
+  real :: dedge(this%n) ! The slope correction to the edge value at interface K [A]
   real, parameter :: one_sixth = 1. / 6. ! 1/6 [nondim]
   integer :: k, n
 
@@ -99,21 +100,26 @@ subroutine reconstruct(this, h, u)
   ! First populate the PLM (k-space) reconstructions
   call this%PLM%reconstruct( h, u )
   do k = 1, n
-    slp(k) = this%PLM%ur(k) - this%PLM%ul(k)
+    slp(k) = ( this%PLM%ur(k) - this%PLM%ul(k) )
   enddo
   ! Extrapolate from interior for boundary PLM slopes
   ! Note: this is not conventional but helps retain accuracy near top/bottom
   ! boundaries and reduces the adverse influence of the boundaries in the interior
   ! reconstructions. The final PPM reconstruction is still bounded to PCM.
-  slp(1) = 2.0 * ( this%PLM%ul(min(2,n)) - u(1) )
-  slp(n) = 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) )
+  slp(1) = ( 2.0 * ( this%PLM%ul(min(2,n)) - u(1) ) )
+  slp(n) = ( 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) ) )
 
+  ! The product and the sum in the edge values are in separate loops so that they are not
+  ! contracted into fused multiply-adds, even by compilers that vectorize the loops
   do K = 2, n ! K=2 is interface between cells 1 and 2
     dul = slp(k-1)
     dur = slp(k)
+    dedge(K) = ( one_sixth * ( dul - dur ) )
+  enddo
+  do K = 2, n ! K=2 is interface between cells 1 and 2
     u2 = u(k)
     u1 = u(k-1)
-    edge = 0.5 * ( u1 + u2 ) + one_sixth * ( dul - dur )  ! Eq. 1.6 with uniform h
+    edge = ( ( 0.5 * ( u1 + u2 ) ) + dedge(K) )  ! Eq. 1.6 with uniform h
     u_min = min( u1, u2 )
     u_max = max( u1, u2 )
     edge = max( min( edge, u_max), u_min ) ! Unclear if we need this bounding in the interior
@@ -129,19 +135,19 @@ subroutine reconstruct(this, h, u)
     u0 = u(k-1)
     u1 = u(k)
     u2 = u(k+1)
-    a6 = 3.0 * ( ( u1 - this%ul(k) ) + ( u1 - this%ur(k) ) )
-    du = this%ur(k) - this%ul(k)
+    a6 = ( 3.0 * ( ( u1 - this%ul(k) ) + ( u1 - this%ur(k) ) ) )
+    du = ( this%ur(k) - this%ul(k) )
     if ( ( u2 - u1 ) * ( u1 - u0 ) <= 0.0 ) then ! Large scale extrema
       this%ul(k) = u1
       this%ur(k) = u1
     elseif ( du * a6 > du * du ) then ! Extrema on right
-      edge = u1 + 2.0 * ( u1 - this%ur(k) )
+      edge = ( u1 + ( 2.0 * ( u1 - this%ur(k) ) ) )
     ! u_min = min( u0, u1 )
     ! u_max = max( u0, u1 )
     ! edge = max( min( edge, u_max), u_min )
       this%ul(k) = edge
     elseif ( du * a6 < - du * du ) then ! Extrema on left
-      edge = u1 + 2.0 * ( u1 - this%ul(k) )
+      edge = ( u1 + ( 2.0 * ( u1 - this%ul(k) ) ) )
     ! u_min = min( u1, u2 )
     ! u_max = max( u1, u2 )
     ! edge = max( min( edge, u_max), u_min )
@@ -158,7 +164,7 @@ subroutine reconstruct(this, h, u)
 
 end subroutine reconstruct
 
-!> Solver for x: f(x)=t
+!> Solver for x: f(x)=t [nondim]
 real function x(this, k, t)
   class(PPM_CWK), intent(in) :: this !< This reconstruction
   integer,        intent(in) :: k    !< Cell number
@@ -193,24 +199,24 @@ real function x(this, k, t)
   ! When b<0 and a<0 then -b/(2a)<0 and ra<0<rc, so we need rc
   ! So a form that always gives us the root that we want is
   !   x = -2c/(b+sgn(b)*sD)
-  slp = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ((this%u_mean(k) - this%ul(k)) + (this%u_mean(k) - this%ur(k)))
-  b = slp + a6 ! to avoid repeated computation
-  c = this%ul(k) - t ! to avoid repeated computation
+  slp = ( this%ur(k) - this%ul(k) )
+  a6 = ( 3.0 * ((this%u_mean(k) - this%ul(k)) + (this%u_mean(k) - this%ur(k))) )
+  b = ( slp + a6 ) ! to avoid repeated computation
+  c = ( this%ul(k) - t ) ! to avoid repeated computation
   if (abs(slp) > 0.) then
     ! The max(0,...) here is out of an abundance of caution, but if the PPM parameters
     ! have been made monotonic then the max is not necessary.
-    sD = sqrt( max( 0., b**2 + 4. * a6 * c ) )
+    sD = sqrt( max( 0., ( b**2 ) + ( ( 4. * a6 ) * c ) ) )
     ! Calculate the reciprocal of the denominator. Note: even if b=0, sign(sD,b)=sD>0.
-    x = 1. / ( b + sign( sD, b ) )
+    x = ( 1. / ( b + sign( sD, b ) ) )
     ! The actual root is
-    x = -2. * c * x
+    x = ( ( -2. * c ) * x )
     x = max( 0., min( 1., x ) )
   else
     ! Constant (or inconsistent) profile (ul=ur, a6=?): infer position from adjacent cell slopes.
     x = 0.5 ! fallback
-    slp = this%ul(min(k+1,this%n)) - this%ur(max(k-1,1))
-    if (abs(slp) > 0.) x = 0.5 + sign( 0.5, slp ) ! either 0 or 1
+    slp = ( this%ul(min(k+1,this%n)) - this%ur(max(k-1,1)) )
+    if (abs(slp) > 0.) x = ( 0.5 + sign( 0.5, slp ) ) ! either 0 or 1
   endif
 end function x
 

@@ -92,13 +92,15 @@ subroutine reconstruct(this, h, u)
   real :: hh12 ! The product of h112 and h122 [H2]
   real :: hd0123 ! The product of d12 and h0123 [H2]
   real :: I_prod ! Reciprocal of the product of hh12 and hd0123 [H-4]
-  real :: I_h12, I_h0123 ! Reciprocals of d12 and sum(h) [H-1]
+  real :: I_h12(this%n), I_h0123(this%n) ! Reciprocals of d12 and sum(h) at interface K [H-1]
+  real :: h2u1(this%n), h1u2(this%n) ! Thickness weighted cell values at interface K [H A]
+  real :: ddh_term(this%n), dul_term(this%n), dur_term(this%n) ! Terms of the correction to the
+                         ! mean of the two cell values at interface K [H A]
+  real :: edge_m(this%n), edge_c(this%n) ! The mean of the two cell values, and the correction
+                         ! to it, at interface K [A]
   real :: dul, dur ! Left and right cell PLM slopes [A]
   real :: u0, u1, u2 ! Far left, left, and right cell values [A]
   real :: edge ! Edge value between cell k-1 and k [A]
-  real :: hu1, hu2 ! Thickness-weighted left and right cell values [H A]
-  real :: hdul, hdur ! Thickness-weighted left and right cell PLM slopes [H A]
-  real :: edge_mean, edge_corr ! Weighted mean of u1 and u2, and the correction to it [A]
   real :: u_min, u_max ! Minimum and maximum value across edge [A]
   real :: a6 ! Colella and Woodward curvature [A]
   real :: du ! Difference between edges across cell [A]
@@ -110,15 +112,18 @@ subroutine reconstruct(this, h, u)
   ! First populate the PLM reconstructions
   call this%PLM%reconstruct( h, u )
   do k = 1, n
-    slp(k) = this%PLM%ur(k) - this%PLM%ul(k)
+    slp(k) = ( this%PLM%ur(k) - this%PLM%ul(k) )
   enddo
   ! Extrapolate from interior for boundary PLM slopes
   ! Note: this is not conventional but helps retain accuracy near top/bottom
   ! boundaries and reduces the adverse influence of the boundaries in the interior
   ! reconstructions. The final PPM reconstruction is still bounded to PCM.
-  slp(1) = 2.0 * ( this%PLM%ul(min(2,n)) - u(1) )
-  slp(n) = 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) )
+  slp(1) = ( 2.0 * ( this%PLM%ul(min(2,n)) - u(1) ) )
+  slp(n) = ( 2.0 * ( u(n) - this%PLM%ur(max(1,n-1)) ) )
 
+  ! The edge values are a sum of products of sums of products. Each stage is in a separate loop
+  ! so that no sum within a loop has a product as an operand, and so none can be contracted into
+  ! a fused multiply-add, even by compilers that vectorize the loops.
   do K = 2, n ! K=2 is interface between cells 1 and 2
     h0 = h( max( 1, k-2 ) ) ! This treatment implies a virtual mirror cell at k=0
     h1 = h(k-1)
@@ -137,24 +142,26 @@ subroutine reconstruct(this, h, u)
     h01_h112 = ( ( h0 + h1 ) * ( ( h122 * hd0123 ) * I_prod ) ) ! When uniform -> 2/3
     h23_h122 = ( ( h2 + h3 ) * ( ( h112 * hd0123 ) * I_prod ) ) ! When uniform -> 2/3
     ddh = ( h01_h112 - h23_h122 )             ! When uniform -> 0, exactly
-    I_h12 = ( ( hh12 * h0123 ) * I_prod )     ! When uniform -> 1/(2h)
-    I_h0123 = ( ( hh12 * d12 ) * I_prod )     ! When uniform -> 1/(4h)
+    I_h12(K) = ( ( hh12 * h0123 ) * I_prod )  ! When uniform -> 1/(2h)
+    I_h0123(K) = ( ( hh12 * d12 ) * I_prod )  ! When uniform -> 1/(4h)
     dul = slp(k-1)
     dur = slp(k)
     u2 = u(k)
     u1 = u(k-1)
-    ! Each product is evaluated in a separate statement so that none can be fused with a sum
-    ! (FMA), which would make the edge value of a reflected column differ. Some compilers fuse
-    ! products with sums despite parentheses. Each right-hand side is also enclosed in
-    ! parentheses so that compilers that inline statements into later expressions keep them intact.
-    hu1 = ( h2 * u1 )
-    hu2 = ( h1 * u2 )
-    hdul = ( ( h2 * h23_h122 ) * dul )
-    hdur = ( ( h1 * h01_h112 ) * dur )
-    edge_mean = ( I_h12 * ( hu1 + hu2 ) )                                        ! 1/2 u1 + 1/2 u2
-    edge_corr = ( I_h0123 * ( ( ( ( ( ( 2.0 * h1 ) * h2 ) * I_h12 ) * ddh ) * ( u2 - u1 ) ) & ! 0
-                            + ( hdul - hdur ) ) )                                ! 1/6 dul - 1/6 dur
-    edge = ( edge_mean + edge_corr )
+    h2u1(K) = ( h2 * u1 )
+    h1u2(K) = ( h1 * u2 )
+    ddh_term(K) = ( ( ( ( ( 2.0 * h1 ) * h2 ) * I_h12(K) ) * ddh ) * ( u2 - u1 ) )
+    dul_term(K) = ( ( h2 * h23_h122 ) * dul )
+    dur_term(K) = ( ( h1 * h01_h112 ) * dur )
+  enddo
+  do K = 2, n
+    edge_m(K) = ( I_h12(K) * ( h2u1(K) + h1u2(K) ) ) ! 1/2 u1 + 1/2 u2
+    edge_c(K) = ( I_h0123(K) * ( ddh_term(K) + ( dul_term(K) - dur_term(K) ) ) ) ! 0 + 1/6 dul - 1/6 dur
+  enddo
+  do K = 2, n
+    u2 = u(k)
+    u1 = u(k-1)
+    edge = ( edge_m(K) + edge_c(K) )
     u_min = min( u1, u2 )
     u_max = max( u1, u2 )
     edge = max( min( edge, u_max), u_min ) ! Unclear if we need this bounding in the interior
@@ -170,14 +177,14 @@ subroutine reconstruct(this, h, u)
     u0 = u(k-1)
     u1 = u(k)
     u2 = u(k+1)
-    a6 = 3.0 * ( ( u1 - this%ul(k) ) + ( u1 - this%ur(k) ) )
-    du = this%ur(k) - this%ul(k)
+    a6 = ( 3.0 * ( ( u1 - this%ul(k) ) + ( u1 - this%ur(k) ) ) )
+    du = ( this%ur(k) - this%ul(k) )
     if ( ( u2 - u1 ) * ( u1 - u0 ) <= 0.0 ) then ! Large scale extrema
       this%ul(k) = u1
       this%ur(k) = u1
     elseif ( du * a6 > du * du ) then ! Extrema on right
     ! edge = 3.0 * u1 - 2.0 * this%ur(k) ! OM4 era expressions is subject to round off
-      edge = u1 + 2.0 * ( u1 - this%ur(k) ) ! Passes consistency tests - AJA
+      edge = ( u1 + ( 2.0 * ( u1 - this%ur(k) ) ) ) ! Passes consistency tests - AJA
     ! The following bounds were applied in OM4 era schemes but are not needed now
     ! u_min = min( u0, u1 )
     ! u_max = max( u0, u1 )
@@ -185,7 +192,7 @@ subroutine reconstruct(this, h, u)
       this%ul(k) = edge
     elseif ( du * a6 < - du * du ) then ! Extrema on left
     ! edge = 3.0 * u1 - 2.0 * this%ul(k) ! OM4 era expressions is subject to round off
-      edge = u1 + 2.0 * ( u1 - this%ul(k) ) ! Passes consistency tests - AJA
+      edge = ( u1 + ( 2.0 * ( u1 - this%ul(k) ) ) ) ! Passes consistency tests - AJA
     ! The following bounds were applied in OM4 era schemes but are not needed now
     ! u_min = min( u1, u2 )
     ! u_max = max( u1, u2 )

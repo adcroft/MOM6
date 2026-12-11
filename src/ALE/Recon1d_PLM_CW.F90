@@ -162,13 +162,13 @@ subroutine reconstruct(this, h, u)
     ! Left edge
     u_min = min( u_c, u_l )
     u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
+    u_l = ( u_c - ( 0.5 * slp ) )
     this%ul(k) = max( min( u_l, u_max), u_min )
 
     ! Right edge
     u_min = min( u_c, u_r )
     u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
+    u_r = ( u_c + ( 0.5 * slp ) )
     this%ur(k) = max( min( u_r, u_max), u_min )
   enddo
 
@@ -185,13 +185,13 @@ real function x(this, k, t)
   real,          intent(in) :: t    !< Value to solve for [A]
   real :: slp ! Difference across cell [A]
 
-  slp = this%ur(k) - this%ul(k)
+  slp = ( this%ur(k) - this%ul(k) )
   if ( abs(slp) > 0. ) then
     ! A division, not a reciprocal, so that x is exact at the edges
-    x = ( t - this%ul(k) ) / slp
+    x = ( ( t - this%ul(k) ) / slp )
     x = max( 0., min( x, 1. ) )
   else
-    slp = this%ul(min(k+1,this%n)) - this%ur(max(k-1,1))
+    slp = ( this%ul(min(k+1,this%n)) - this%ur(max(k-1,1)) )
     if ( abs(slp) > 0. ) slp = sign(1., slp)
     x = 0.5 ! Fall back if t==u_mean
     ! if t>u_mean & slp=1 then x=1
@@ -200,7 +200,7 @@ real function x(this, k, t)
     ! if t<u_mean & slp=-1 then x=1
     ! if t=u_mean then slp=0
     ! if slp=0 then x=0.5
-    if ( abs(t - this%u_mean(k)) > 0. ) x = 0.5 + slp * sign(0.5, t - this%u_mean(k))
+    if ( abs(t - this%u_mean(k)) > 0. ) x = ( 0.5 + ( slp * sign(0.5, t - this%u_mean(k)) ) )
   endif
 end function x
 

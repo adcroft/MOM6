@@ -99,8 +99,8 @@ subroutine reconstruct(this, h, u)
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
   real :: h_l0, h_r0 ! Thickness of left and right cells, at least h_neglect [H]
-  real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
-  real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
+  real :: hxyl(this%n), hxyr(this%n) ! Contributions to numerator, <h x y> [H2 A]
+  real :: hx2l(this%n), hx2r(this%n) ! Contributions to denominator, <h x^2> [H3]
   integer :: n, km1, k, kp1
 
   n = this%n
@@ -113,9 +113,9 @@ subroutine reconstruct(this, h, u)
     u_c = u(k)
     u_r = u(kp1)
 
-    h_l = h(km1) * real( k - km1 ) ! This zeroes h_l at k==1
+    h_l = ( h(km1) * real( k - km1 ) ) ! This zeroes h_l at k==1
     h_c = h(k)
-    h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
+    h_r = ( h(kp1) * real( kp1 - k ) ) ! This zeroes h_r at k==n
 
     ! This is the slope that minimizes the error
     !  sum_l={-1,1} h(k+l) * [ slp * ( z(k+l) - z(k) ) / h(k) - ( u(k+l) - u(k) ) ]**2
@@ -123,21 +123,28 @@ subroutine reconstruct(this, h, u)
     ! i.e. volume weighted least squares
     h_l0 = max( h_l, this%h_neglect )
     h_r0 = max( h_r, this%h_neglect )
-    hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
-    hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
-    hx2l = h_l0 * ( h_c + h_l0 )**2
-    hx2r = h_r0 * ( h_c + h_r0 )**2
+    hxyl(k) = ( ( h_l * ( h_c + h_l ) ) * ( u_c - u_l ) )
+    hxyr(k) = ( ( h_r * ( h_c + h_r ) ) * ( u_r - u_c ) )
+    hx2l(k) = ( h_l0 * ( h_c + h_l0 )**2 )
+    hx2r(k) = ( h_r0 * ( h_c + h_r0 )**2 )
+  enddo
+
+  ! The sums are in a separate loop from the products so that they are not contracted
+  ! into fused multiply-adds, which would depend on the compiler and optimization
+  do k = 1, n
+    h_c = h(k)
+    u_c = u(k)
     ! A division, not a reciprocal: the slope must be accurate to the last bit (see check_reconstruction())
-    slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r )
+    slp = ( ( ( 2. * h_c ) * ( hxyr(k) + hxyl(k) ) ) / ( hx2l(k) + hx2r(k) ) )
 
     ! Mean value
     this%u_mean(k) = u_c
 
     ! Left edge
-    this%ul(k) = u_c - 0.5 * slp
+    this%ul(k) = ( u_c - ( 0.5 * slp ) )
 
     ! Right edge
-    this%ur(k) = u_c + 0.5 * slp
+    this%ur(k) = ( u_c + ( 0.5 * slp ) )
 
     ! Store slope
     this%slp(k) = slp
@@ -151,15 +158,37 @@ real function f(this, k, x)
   integer,        intent(in) :: k    !< Cell number
   real,           intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: du ! Difference across cell [A]
+  real :: u_a, u_b ! Two estimates of f [A]
+  real :: um ! Mid-cell value, symmetric in the two estimates [A]
+  real :: lmx ! 1 - x [nondim]
+  real :: wb ! Weight based on x [nondim]
+  real :: p_a, p_b ! Changes from the edge values to u_a and u_b [A]
 
-  du = this%ur(k) - this%ul(k)
+  ! This is the same form as recon1d_plm.f() except that x is not clipped and u_a and u_b are
+  ! only bounded on the inner side, by um. This expression might be used beyond the element to
+  ! evaluate LS errors, so it extrapolates linearly for x<0 and x>1, while remaining bitwise
+  ! exact at x=0 and x=1, reflection symmetric, and monotonic across x=1/2.
+  du = ( this%ur(k) - this%ul(k) )
+  lmx = ( 1.0 - x )
 
-  ! This expression might be used beyond the element to evaluate
-  ! LS errors. In other PLM implementations x is bounded to the
-  ! element and the expressions are constructed to not exceed
-  ! bounds. There are no such constraints for PLM_WLS.
-  f = this%u_mean(k) + du * ( x - 0.5)
-  !f = this%u_mean(k) + this%slp(k) * ( x - 0.5)
+  ! The two estimates at x=1/2 can differ in the last bit, so um is their average
+  um = ( 0.5 * ( ( this%ul(k) + ( 0.5 * du ) ) + ( this%ur(k) - ( 0.5 * du ) ) ) )
+
+  ! This expression for u_a is exact at x=0 and good for x<<1, bounded to be on the ul side of um.
+  ! The products are in separate statements from the sums so that they are not contracted
+  ! into fused multiply-adds, which some compilers do despite parentheses
+  p_a = ( x * du )
+  u_a = ( this%ul(k) + p_a )
+  u_a = merge( min( u_a, um ), max( u_a, um ), du >= 0. )
+  ! This expression for u_b is exact at x=1 and good for 1-x<<1, bounded to be on the ur side of um.
+  p_b = ( lmx * du )
+  u_b = ( this%ur(k) - p_b )
+  u_b = merge( max( u_b, um ), min( u_b, um ), du >= 0. )
+
+  ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric
+  ! and f(k,0.) and f(k,1.) are bitwise equal to the edge values.
+  wb = ( 0.5 + ( 0.25 * ( sign(1., x - 0.5) - sign(1., 0.5 - x) ) ) )
+  f = ( ( ( 1. - wb ) * u_a ) + ( wb * u_b ) )
 
 end function f
 
@@ -226,16 +255,16 @@ logical function check_reconstruction(this, h, u)
   ! The !DIR$ NOINLINE directive would be needed here to avoid ifort -O2 changing answers
   ! Now perturb the slope. The local error should not decrease.
   do k = 1, this%n
-    slp = this%slp(k) * ( 1.0 + 1. * epsilon(slp) )
+    slp = ( this%slp(k) * ( 1.0 + ( 1. * epsilon(slp) ) ) )
     perturbed%slp(k) = slp
-    perturbed%ul(k) = u(k) - 0.5 * slp
-    perturbed%ur(k) = u(k) + 0.5 * slp
+    perturbed%ul(k) = ( u(k) - ( 0.5 * slp ) )
+    perturbed%ur(k) = ( u(k) + ( 0.5 * slp ) )
     if ( LS_error(perturbed, k, h, u) < LS_error(this, k, h, u) ) check_reconstruction = .true.
 
-    slp = this%slp(k) * ( 1.0 - 1. * epsilon(slp) )
+    slp = ( this%slp(k) * ( 1.0 - ( 1. * epsilon(slp) ) ) )
     perturbed%slp(k) = slp
-    perturbed%ul(k) = u(k) - 0.5 * slp
-    perturbed%ur(k) = u(k) + 0.5 * slp
+    perturbed%ul(k) = ( u(k) - ( 0.5 * slp ) )
+    perturbed%ur(k) = ( u(k) + ( 0.5 * slp ) )
     if ( LS_error(perturbed, k, h, u) < LS_error(this, k, h, u) ) check_reconstruction = .true.
   enddo
 
@@ -265,20 +294,20 @@ real function LS_error(this, k, h, u)
   u_c = u(k)
   u_r = u(kp1)
 
-  h_l = h(km1) * real( k - km1 ) ! This zeroes h_l at k==1
-  h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
+  h_l = ( h(km1) * real( k - km1 ) ) ! This zeroes h_l at k==1
+  h_r = ( h(kp1) * real( kp1 - k ) ) ! This zeroes h_r at k==n
   h_c = h(k)
   hc0 = max( h_c, this%h_neglect )
 
   h_l0 = max( h_l, this%h_neglect )
   h_r0 = max( h_r, this%h_neglect )
-  hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
-  hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
-  hx2l = h_l0 * ( h_c + h_l0 )**2
-  hx2r = h_r0 * ( h_c + h_r0 )**2
-  slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r ) ! As in reconstruct(), which this checks
-  LS_error = h_c * ( ( hx2l + hx2r ) * ( this%slp(k) - slp ) )**2
-  LS_error = LS_error / ( hc0 * ( hx2l + hx2r ) )
+  hxyl = ( ( h_l * ( h_c + h_l ) ) * ( u_c - u_l ) )
+  hxyr = ( ( h_r * ( h_c + h_r ) ) * ( u_r - u_c ) )
+  hx2l = ( h_l0 * ( h_c + h_l0 )**2 )
+  hx2r = ( h_r0 * ( h_c + h_r0 )**2 )
+  slp = ( ( ( 2. * h_c ) * ( hxyr + hxyl ) ) / ( hx2l + hx2r ) ) ! As in reconstruct(), which this checks
+  LS_error = ( h_c * ( ( hx2l + hx2r ) * ( this%slp(k) - slp ) )**2 )
+  LS_error = ( LS_error / ( hc0 * ( hx2l + hx2r ) ) )
 end function LS_error
 
 !> Runs PLM_WLS reconstruction unit tests and returns True for any fails, False otherwise

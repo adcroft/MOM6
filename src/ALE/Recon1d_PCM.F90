@@ -15,19 +15,20 @@ public PCM
 !> PCM (piecewise constant) reconstruction
 !!
 !! The source for the methods ultimately used by this class are:
-!!   init()                    *locally defined
-!!   reconstruct()             *locally defined
-!!   average()                 *locally defined
-!!   f()                       *locally defined
-!!   dfdx()                    *locally defined
+!! - init()                    *locally defined
+!! - reconstruct()             *locally defined
+!! - average()                 *locally defined
+!! - f()                       *locally defined
+!! - dfdx()                    *locally defined
 !! - x()                       *locally defined
-!!   check_reconstruction()    *locally defined
-!!   unit_tests()              *locally defined
-!!   destroy()                 *locally defined
-!!   set_PCM_cells()           *locally defined
-!!   remap_to_sub_grid()    -> Recon1d%remap_to_sub_grid()
-!!   init_parent()          -> init()
-!!   reconstruct_parent()   -> parent()
+!! - check_reconstruction()    *locally defined
+!! - unit_tests()              *locally defined
+!! - destroy()                 *locally defined
+!! - set_PCM_cells()           *locally defined
+!! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> init()
+!! - reconstruct_parent()   -> reconstruct()
 type, extends (Recon1d) :: PCM
 
 contains

@@ -164,18 +164,29 @@ real function f(this, k, x)
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: u_a, u_b ! Two estimates of f [A]
+  real :: um ! Mid-cell value, symmetric in the two estimates [A]
+  real :: lmx ! 1 - x [nondim]
+  real :: wb ! Weight based on x [nondim]
 
   du = this%ur(k) - this%ul(k)
   xc = max( 0., min( 1., x ) )
+  lmx = 1.0 - xc
 
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
+  ! The two estimates at x=1/2 can differ in the last bit, so um is their average
+  um = 0.5 * ( ( this%ul(k) + 0.5 * du ) + ( this%ur(k) - 0.5 * du ) )
 
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
+  ! This expression for u_a is exact at x=0 and good for x<<1, bounded between ul and um
+  u_a = this%ul(k) + ( xc * du )
+  u_a = max( min( this%ul(k), um ), min( max( this%ul(k), um ), u_a ) )
+  ! This expression for u_b is exact at x=1 and good for 1-x<<1, bounded between um and ur
+  u_b = this%ur(k) - ( lmx * du )
+  u_b = max( min( this%ur(k), um ), min( max( this%ur(k), um ), u_b ) )
+
+  ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric
+  ! and f(k,0.) and f(k,1.) are bitwise equal to the edge values.
+  wb = 0.5 + 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) )
+  f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
 
 end function f
 

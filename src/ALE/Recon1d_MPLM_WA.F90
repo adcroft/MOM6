@@ -136,7 +136,8 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
   sigma_l = u_c - u_l
 
   ! Quasi-second order difference
-  sigma_c = 2.0 * ( u_r - u_l ) * ( h_c * ( 1.0 / max( h_l + 2.0*h_c + h_r, h_neglect ) ) )
+  ! The sum of thicknesses is ordered so that it is unchanged by reflection, which exchanges h_l and h_r
+  sigma_c = ( ( 2.0 * ( u_r - u_l ) ) * ( h_c * ( 1.0 / max( ( 2.0*h_c ) + ( h_l + h_r ), h_neglect ) ) ) )
 
   ! Limit slope so that reconstructions are bounded by neighbors
   u_min = min( u_l, u_c, u_r )

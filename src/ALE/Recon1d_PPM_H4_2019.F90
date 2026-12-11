@@ -14,10 +14,13 @@
 !! This reproduces the OM4-era PPM_H4 scheme (without boundary extrapolation) with an answer date
 !! of 20190101 or later. It requires at least four cells (see min_cells()); new_recon1d() uses
 !! MPLM_WA_poly for shorter columns, as build_reconstructions_1d() falls back to PCM or PLM.
+!!
+!! It extends recon1d_ppm_h4::ppm_h4, the version of this scheme that has all the tested properties,
+!! but replaces all of its methods so as to reproduce the OM4-era scheme.
 module Recon1d_PPM_H4_2019
 
 use numerical_testing_type, only : testing
-use Recon1d_PPM, only : PPM
+use Recon1d_PPM_H4, only : PPM_H4
 use PPM_functions, only : PPM_reconstruction
 use regrid_edge_values, only : edge_values_explicit_h4
 
@@ -42,7 +45,7 @@ public PPM_H4_2019
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 !! - min_cells()               *locally defined (four_cells)
-type, extends (PPM) :: PPM_H4_2019
+type, extends (PPM_H4) :: PPM_H4_2019
 
 contains
   !> Implementation of the PPM_H4_2019 initialization

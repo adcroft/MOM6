@@ -107,6 +107,9 @@ The following table summarizes the newly refactored methods based on the class r
    * - C_PPM_HYBGEN_V1
      - PPM (equivalent to PPM_HYBGEN)
      - :api:`recon1d_ppm_hybgen_v1`
+   * - C_PPM_H4
+     - Piecewise Parabolic Method with explicit 4th order edge values (faithful to White and Adcroft :cite:`white2008`)
+     - :api:`recon1d_ppm_h4`
    * - C_PPM_H4_2018
      - (equivalent to PPM_H4 with answers circa 2018)
      - :api:`recon1d_ppm_h4_2018`
@@ -180,10 +183,11 @@ The classes are related by inheritance as follows, where each class extends the 
        │       └── EPPM_hybgen_v1        *
        ├── PPM_CWK
        │   └── EPPM_CWK
-       └── PPM_H4_2019                   *
-           ├── EPPM_H4_2019              *
-           │   └── EPPM_H4_2018          *
-           └── PPM_H4_2018               *
+       └── PPM_H4
+           └── PPM_H4_2019               *
+               ├── EPPM_H4_2019          *
+               │   └── EPPM_H4_2018      *
+               └── PPM_H4_2018           *
 
 Each class is in the module of the same name prefixed with ``recon1d_``, e.g. PPM_CW is in :api:`recon1d_ppm_cw`, except Recon1d which is in :api:`recon1d_type`.
 
@@ -340,6 +344,12 @@ The motivation for some of the class-based schemes was to recover certain numeri
    * - C_PPM_HYBGEN_V1
      - Edge values
      - - forced
+     - Yes
+     - Yes
+     - Pass
+   * - C_PPM_H4
+     - Edge values
+     - Yes
      - Yes
      - Yes
      - Pass

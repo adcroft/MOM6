@@ -17,7 +17,7 @@
 module Recon1d_PLM_hybgen
 
 use numerical_testing_type, only : testing
-use Recon1d_PLM, only : PLM
+use Recon1d_PLM, only : PLM, bounded_edges
 
 implicit none ; private
 
@@ -85,10 +85,6 @@ subroutine init(this, n, h_neglect, check)
 
   this%is_initialized = .true.
 
-  ! Not checked because the random-column consistency test (formerly in MOM_remapping) failed
-  ! with Intel/2023.2.0 on gaea at iter=84 and iter=161
-  this%check_edges_bounded = .false.
-
   ! PLM is not globally monotonic, so the edge values are not ordered across edges
   this%check_edges_ordered = .false.
 
@@ -155,10 +151,8 @@ subroutine reconstruct(this, h, u)
       slp = 0.0
     endif
 
-    ! Edge values are u_c -/+ slp/2, without clipping, as in the OM4-era PLM_HYBGEN scheme.
-    ! The limited slope already bounds the edges by the neighboring means, up to round-off.
-    this%ul(k) = u_c - 0.5 * slp
-    this%ur(k) = u_c + 0.5 * slp
+    ! Edge values are u_c -/+ slp/2, bounded by the neighboring means to correct round-off
+    call bounded_edges( u_c, 0.5 * slp, u_l, u_r, this%ul(k), this%ur(k) )
   enddo
 
   ! Boundary cells use PCM

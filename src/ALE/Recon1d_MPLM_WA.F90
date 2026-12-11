@@ -15,6 +15,7 @@ module Recon1d_MPLM_WA
 
 use numerical_testing_type, only : testing
 use Recon1d_PLM_CW, only : PLM_CW
+use Recon1d_PLM, only : bounded_edges
 
 implicit none ; private
 
@@ -63,11 +64,6 @@ subroutine init(this, n, h_neglect, check)
 
   call this%PLM_CW%init( n, h_neglect=h_neglect, check=check )
 
-  ! Not checked because the random-column consistency test (formerly in MOM_remapping) fails
-  ! abysmally, e.g. using intel/2023.2.0 on gaea at iter=6 with um~0.581492556923472,
-  ! ul~0.402083491713151 and ur~0.749082615698503
-  this%check_mean_of_edges = .false.
-
   ! The monotonized slopes order the edge values across edges
   this%check_edges_ordered = .true.
 
@@ -82,7 +78,6 @@ subroutine reconstruct(this, h, u)
   real :: slp(this%n) ! The PLM slopes (difference across cell) [A]
   real :: mslp(this%n) ! The monotonized PLM slopes [A]
   integer :: k, n
-  real :: u_tmp, u_min, u_max ! Working values of cells [A]
 
   n = this%n
 
@@ -111,16 +106,9 @@ subroutine reconstruct(this, h, u)
   this%ul(1) = u(1)
   this%ur(1) = u(1)
   do k = 2, n-1
-    u_tmp = u(k-1) + 0.5 * mslp(k-1) ! Right edge value of cell k-1
-    u_min = min( u(k), u_tmp )
-    u_max = max( u(k), u_tmp )
-    u_tmp = u(k) - 0.5 * mslp(k) ! Left edge value of cell k
-    this%ul(k) = max( min( u_tmp, u_max), u_min ) ! Bounded to handle roundoff
-    u_tmp = u(k+1) - 0.5 * mslp(k+1) ! Left edge value of cell k+1
-    u_min = min( u(k), u_tmp )
-    u_max = max( u(k), u_tmp )
-    u_tmp = u(k) + 0.5 * mslp(k) ! Right edge value of cell k
-    this%ur(k) = max( min( u_tmp, u_max), u_min ) ! Bounded to handle roundoff
+    ! The edges are bounded by the neighboring edges to correct round-off
+    call bounded_edges( u(k), 0.5 * mslp(k), ( u(k-1) + ( 0.5 * mslp(k-1) ) ), &
+                        ( u(k+1) - ( 0.5 * mslp(k+1) ) ), this%ul(k), this%ur(k) )
   enddo
   this%ul(n) = u(n)
   this%ur(n) = u(n)

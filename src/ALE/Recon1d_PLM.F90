@@ -13,7 +13,7 @@ use Recon1d_type, only : Recon1d
 
 implicit none ; private
 
-public PLM, check_reconstruction
+public PLM, check_reconstruction, bounded_edges
 
 !> The parent class for the piecewise linear reconstructions, which are described by the cell
 !! means and the values at the left and right edges of each cell
@@ -114,6 +114,51 @@ logical function check_reconstruction(this, h, u)
   endif
 
 end function check_reconstruction
+
+!> Returns the edge values u_c -/+ half_slp, with the left edge bounded by u_c and bnd_l, and the
+!! right edge by u_c and bnd_r, without changing their mean beyond round-off.
+!!
+!! A limited slope already bounds the edges in exact arithmetic, so the bounds only correct
+!! round-off. Clipping each edge separately would change the mean of the edges, so the clipped
+!! edge nearer to u_c is kept and the other edge is its reflection about u_c, 2 u_c - edge. That
+!! reflection is rounded relative to the edge values, not the possibly much larger slope, and
+!! cannot cross u_c. It is clipped again in case round-off in choosing the nearer edge put it
+!! past its own bound.
+pure subroutine bounded_edges(u_c, half_slp, bnd_l, bnd_r, u_left, u_right)
+  real, intent(in)  :: u_c      !< Cell mean value [A]
+  real, intent(in)  :: half_slp !< Half of the limited slope (difference across the cell) [A]
+  real, intent(in)  :: bnd_l    !< The value that the left edge must not pass [A]
+  real, intent(in)  :: bnd_r    !< The value that the right edge must not pass [A]
+  real, intent(out) :: u_left   !< Bounded left edge value [A]
+  real, intent(out) :: u_right  !< Bounded right edge value [A]
+  ! Local variables
+  real :: e_l, e_r ! Unbounded left and right edge values [A]
+  real :: c_l, c_r ! Left and right edge values, each clipped to its bounds [A]
+  real :: d_l, d_r ! Distances of the clipped edges from u_c [A]
+
+  e_l = ( u_c - half_slp )
+  e_r = ( u_c + half_slp )
+  c_l = max( min( e_l, max( u_c, bnd_l ) ), min( u_c, bnd_l ) )
+  c_r = max( min( e_r, max( u_c, bnd_r ) ), min( u_c, bnd_r ) )
+  if ((c_l == e_l) .and. (c_r == e_r)) then ! Neither edge was out of bounds
+    u_left = e_l
+    u_right = e_r
+  else
+    d_l = abs( c_l - u_c )
+    d_r = abs( c_r - u_c )
+    if (d_l < d_r) then ! Keep the left edge and reflect it
+      u_left = c_l
+      u_right = max( min( ( 2.0 * u_c ) - c_l, max( u_c, c_r ) ), min( u_c, c_r ) )
+    elseif (d_r < d_l) then ! Keep the right edge and reflect it
+      u_right = c_r
+      u_left = max( min( ( 2.0 * u_c ) - c_r, max( u_c, c_l ) ), min( u_c, c_l ) )
+    else ! Equally distant, so both edges are kept, preserving reflection symmetry
+      u_left = c_l
+      u_right = c_r
+    endif
+  endif
+
+end subroutine bounded_edges
 
 !> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
 real function average(this, k, xa, xb)

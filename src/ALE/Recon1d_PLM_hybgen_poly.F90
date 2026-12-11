@@ -77,6 +77,9 @@ subroutine init(this, n, h_neglect, check)
   ! Not reflection symmetric because average() uses the OM4-era expressions of PLM_HYBGEN
   this%claims_reflection = .false.
 
+  ! The OM4-era PLM_HYBGEN does not bound the edge values to correct round-off
+  this%check_edges_bounded = .false.
+
 end subroutine init
 
 !> Calculate a 1D PLM reconstruction using the OM4-era hybgen_plm_coefs()

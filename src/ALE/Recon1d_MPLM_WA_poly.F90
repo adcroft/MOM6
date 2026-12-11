@@ -93,9 +93,6 @@ subroutine init(this, n, h_neglect, check)
 
   this%is_initialized = .true.
 
-  ! The polynomial representation passes this check, unlike MPLM_WA
-  this%check_mean_of_edges = .true.
-
 end subroutine init
 
 !> Calculate a 1D MPLM_WA_poly reconstruction based on h(:) and u(:)

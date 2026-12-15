@@ -175,7 +175,7 @@ real function dfdx(this, k, x)
   a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
   xc = max( 0., min( 1., x ) )
 
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
+  dfdx = du + a6 * ( 1.0 - 2.0 * xc )
 
 end function dfdx
 
@@ -290,9 +290,9 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%dfdx(k, 0.5)
     ur(k) = this%dfdx(k, 1.)
   enddo
-  call test%real_arr(5, ul, (/0.,2.,2.,2.,0./), 'dfdx on left edge', robits=3)
+  call test%real_arr(5, ul, (/0.,2.,2.,2.,0./), 'dfdx on left edge', robits=6)
   call test%real_arr(5, um, (/0.,2.,2.,2.,0./), 'dfdx in center', robits=2)
-  call test%real_arr(5, ur, (/0.,2.,2.,2.,0./), 'dfdx on right edge', robits=6)
+  call test%real_arr(5, ur, (/0.,2.,2.,2.,0./), 'dfdx on right edge', robits=3)
 
   do k = 1, 5
     um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
@@ -314,6 +314,18 @@ logical function unit_tests(this, verbose, stdout, stderr)
   enddo
   call test%real_arr(5, ul, (/1.,3.,12.,27.,61./), 'Return left edge', robits=6)
   call test%real_arr(5, ur, (/1.,12.,27.,48.,61./), 'Return right edge', robits=3)
+
+  ! df/dx = 2 x / 3 = 2 i, so the slope in cell k, in units of the non-dimensional position, is
+  ! 6 (k-1) on the left edge, 6 (k-1/2) in the center and 6 k on the right edge
+  ! The tolerances allow for the round-off of the edge values, which depends on the compiler
+  do k = 1, 5
+    ul(k) = this%dfdx(k, 0.)
+    um(k) = this%dfdx(k, 0.5)
+    ur(k) = this%dfdx(k, 1.)
+  enddo
+  call test%real_arr(5, ul, (/0.,6.,12.,18.,0./), 'dfdx of parabola on left edge', robits=10)
+  call test%real_arr(5, um, (/0.,9.,15.,21.,0./), 'dfdx of parabola in center', robits=4)
+  call test%real_arr(5, ur, (/0.,12.,18.,24.,0./), 'dfdx of parabola on right edge', robits=12)
 
   call this%destroy()
   deallocate( um, ul, ur, ull, urr )

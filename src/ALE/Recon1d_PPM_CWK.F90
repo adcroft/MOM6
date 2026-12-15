@@ -227,7 +227,7 @@ real function dfdx(this, k, x)
   a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
   xc = max( 0., min( 1., x ) )
 
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
+  dfdx = du + a6 * ( 1.0 - 2.0 * xc )
 
 end function dfdx
 

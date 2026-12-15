@@ -258,7 +258,7 @@ real function dfdx(this, k, x)
   a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
   xc = max( 0., min( 1., x ) )
 
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
+  dfdx = du + a6 * ( 1.0 - 2.0 * xc )
 
 end function dfdx
 
@@ -401,6 +401,17 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(5, ul, (/1.,3.,12.,27.,61./), 'Return left edge')
   call test%real_arr(5, um, (/1.,6.75,18.75,36.75,61./), 'Return center')
   call test%real_arr(5, ur, (/1.,12.,27.,48.,61./), 'Return right edge')
+
+  ! df/dx = 3/2 x = 3 i, so the slope in cell k, in units of the non-dimensional position, is
+  ! 6 (k-1) on the left edge, 6 (k-1/2) in the center and 6 k on the right edge
+  do k = 1, 5
+    ul(k) = this%dfdx(k, 0.)
+    um(k) = this%dfdx(k, 0.5)
+    ur(k) = this%dfdx(k, 1.)
+  enddo
+  call test%real_arr(5, ul, (/0.,6.,12.,18.,0./), 'dfdx of parabola on left edge')
+  call test%real_arr(5, um, (/0.,9.,15.,21.,0./), 'dfdx of parabola in center')
+  call test%real_arr(5, ur, (/0.,12.,18.,24.,0./), 'dfdx of parabola on right edge')
 
   call test%real_scalar( this%x(3,12.), 0., 'f-1(3,12)=0')
   call test%real_scalar( this%x(3,18.75), 0.5, 'f-1(3,18.75)=0.5', robits=1)

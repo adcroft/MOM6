@@ -216,9 +216,9 @@ logical function unit_tests(this, verbose, stdout, stderr)
     ur(k) = this%dfdx(k, 1.)
   enddo
   ! Most of these values are affected by the PLM boundary cells
-  call test%real_arr(5, ul, (/0.,0.,3.,9.,0./), 'dfdx on left edge')
+  call test%real_arr(5, ul, (/0.,9.,3.,0.,0./), 'dfdx on left edge')
   call test%real_arr(5, um, (/0.,4.5,3.,4.5,0./), 'dfdx in center')
-  call test%real_arr(5, ur, (/0.,9.,3.,0.,0./), 'dfdx on right edge')
+  call test%real_arr(5, ur, (/0.,0.,3.,9.,0./), 'dfdx on right edge')
 
   do k = 1, 5
     um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell

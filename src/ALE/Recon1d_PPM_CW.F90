@@ -321,5 +321,28 @@ end function unit_tests
 
 !> \namespace recon1d_ppm_cw
 !!
+!! The edge value between cells k-1 and k is that of equation 1.6 of Colella and Woodward, 1984
+!! \cite colella1984,
+!! \f{align*}{
+!!   u_{k-1/2} = {} & \frac{h_k \bar{u}_{k-1} + h_{k-1} \bar{u}_k}{h_{k-1} + h_k}
+!!     + \frac{1}{h_{k-2} + h_{k-1} + h_k + h_{k+1}} \left(
+!!     \frac{2 h_{k-1} h_k}{h_{k-1} + h_k} \left( \frac{h_{k-2} + h_{k-1}}{2 h_{k-1} + h_k}
+!!       - \frac{h_k + h_{k+1}}{h_{k-1} + 2 h_k} \right) \left( \bar{u}_k - \bar{u}_{k-1} \right)
+!!   \right. \\\\
+!!   & \left. + \frac{h_k (h_k + h_{k+1})}{h_{k-1} + 2 h_k} \Delta u_{k-1}
+!!     - \frac{h_{k-1} (h_{k-2} + h_{k-1})}{2 h_{k-1} + h_k} \Delta u_k \right) ,
+!! \f}
+!! which is \f$ (\bar{u}_{k-1} + \bar{u}_k)/2 + (\Delta u_{k-1} - \Delta u_k)/6 \f$ for uniform
+!! thicknesses, where the \f$ \Delta u \f$ are the limited slopes of \ref recon1d_plm_cw. Unlike
+!! Colella and Woodward, who set the slopes of the first and last cells to zero, those slopes are
+!! extrapolated from the interior,
+!! \f[
+!!   \Delta u_1 = 2 \left( u^{PLM}_{L,2} - \bar{u}_1 \right) , \qquad
+!!   \Delta u_n = 2 \left( \bar{u}_n - u^{PLM}_{R,n-1} \right) ,
+!! \f]
+!! and cells beyond the ends of the column are taken to mirror the end cells,
+!! \f$ h_0 = h_1 \f$ and \f$ h_{n+1} = h_n \f$. This improves the accuracy of the edge values near the
+!! boundaries. Each edge value is bounded by the means of the two cells that share it, and the
+!! limiter of \ref recon1d_ppm is then applied to the interior cells. The first and last cells use PCM.
 
 end module Recon1d_PPM_CW

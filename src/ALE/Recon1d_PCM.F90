@@ -117,7 +117,14 @@ real function dfdx(this, k, x)
 
 end function dfdx
 
-!> Solver for x: f(x)=t
+!> Position in cell k at which the PCM reconstruction reaches the value t [nondim]
+!!
+!! The reconstruction is constant, so a value other than the cell mean is reached only at a jump
+!! at an edge. The result is the edge on the side toward which the cell means move toward t,
+!! judged from the means of cells k-1 and k+1: 1 (the right edge) if t is above the cell mean and
+!! the means increase, or t is below it and they decrease, and 0 (the left edge) otherwise. It is
+!! 1/2 if t equals the cell mean or the means of cells k-1 and k+1 are equal. The first and last
+!! cells use their own mean in place of the missing neighbor.
 real function x(this, k, t)
   class(PCM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
@@ -250,5 +257,26 @@ end function unit_tests
 
 !> \namespace recon1d_pcm
 !!
+!! The reconstruction is the cell mean throughout each cell, \f$ u(x) = \bar{u} \f$, so the value
+!! anywhere in the cell, and the average over any interval, are the cell mean, and the derivative is
+!! zero. It is first order accurate and, as the basis of remapping, the most diffusive of the
+!! reconstructions, but it is exactly conservative and never takes values outside the range of the
+!! cell means. It is the representation implicit in the traditional layered mode of the model.
+!!
+!! Each edge value is the mean of its own cell, so the reconstruction jumps at every edge between
+!! cells with different means. The only check made by
+!! [check_reconstruction()](\ref recon1d_pcm::check_reconstruction) is therefore that the stored
+!! cell means are those given.
+!!
+!! PCM is also what the other reconstructions reduce to in some cells. The PLM and PPM classes,
+!! described in \ref recon1d_plm and \ref recon1d_ppm, use PCM where a cell mean is an extremum of
+!! it and its neighbors, and most of them also use it in the first and last cells. Any
+!! reconstruction can be replaced with PCM in selected cells by its set_PCM_cells() method, e.g.
+!! [recon1d_ppm::set_PCM_cells()](\ref recon1d_ppm::set_PCM_cells), which
+!! [remapping_core_h()](\ref mom_remapping::remapping_core_h) uses in the cells its caller marks.
+!! For PCM itself, [set_PCM_cells()](\ref recon1d_pcm::set_PCM_cells) has nothing to change.
+!!
+!! How the position at which the reconstruction reaches a value is chosen, when it is reached only
+!! at a jump, is described with [x()](\ref recon1d_pcm::x).
 
 end module Recon1d_PCM

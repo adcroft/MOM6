@@ -371,7 +371,8 @@ end function unit_tests
 !!
 !! This implementation of PLM fits the slope using least squares, but retains conservation
 !! for the central cell by passing through the central value.
-!! Cell-wise reconstructions are NOT limited by neighbours.
+!! Cell-wise reconstructions are NOT limited by neighbours, unlike the other classes described in
+!! \ref recon1d_plm.
 !! Thus, this reconstruction does not yield monotonic profiles needed for the general remapping problem.
 !!
 !! The algorithm solves the least squares problem of fitting a straight line through

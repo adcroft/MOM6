@@ -165,5 +165,12 @@ end function unit_tests
 
 !> \namespace recon1d_plm_cwk
 !!
+!! This is \ref recon1d_plm_cw with the cell thicknesses taken to be uniform, i.e. in index space,
+!! so that the slope before limiting is
+!! \f[
+!!   \delta u_k = \frac{1}{2} \left( \bar{u}_{k+1} - \bar{u}_{k-1} \right) ,
+!! \f]
+!! which is limited in the same way. The reconstruction does not depend on the thicknesses, and
+!! has the accuracy of [PLM_CW](\ref recon1d_plm_cw::PLM_CW) only where they are uniform.
 
 end module Recon1d_PLM_CWK

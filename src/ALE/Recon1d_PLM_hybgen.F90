@@ -225,5 +225,15 @@ end function unit_tests
 
 !> \namespace recon1d_plm_hybgen
 !!
+!! The slope before limiting is that of
+!! [hybgen_plm_coefs()](\ref mom_hybgen_remap::hybgen_plm_coefs),
+!! \f[
+!!   \delta u_k = \frac{h_k}{h_k + (h_{k-1} + h_{k+1})/2} \left( \bar{u}_{k+1} - \bar{u}_{k-1} \right) ,
+!! \f]
+!! which equals the slope of Colella and Woodward, 1984, only for uniform thicknesses, and is zero
+!! in a vanished cell, \f$ h_k \le h_{neglect} \f$. It is limited as in \ref recon1d_plm_cw, which
+!! in the cells where the limiter applies is the same as the limiter of
+!! [hybgen_plm_coefs()](\ref mom_hybgen_remap::hybgen_plm_coefs). The first and last cells use
+!! PCM. As in \ref recon1d_plm_cw, the reconstruction is not monotonic across the column.
 
 end module Recon1d_PLM_hybgen

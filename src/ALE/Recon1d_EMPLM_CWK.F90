@@ -171,5 +171,14 @@ end function unit_tests
 
 !> \namespace recon1d_emplm_cwk
 !!
+!! The interior cells are those of \ref recon1d_mplm_cwk. The first and last cells, which are PCM there,
+!! are given the slope that matches the edge value of their interior neighbor,
+!! \f[
+!!   u_{R,1} = u_{L,2} , \quad u_{L,1} = 2 \bar{u}_1 - u_{R,1} , \qquad
+!!   u_{L,n} = u_{R,n-1} , \quad u_{R,n} = 2 \bar{u}_n - u_{L,n} ,
+!! \f]
+!! so the outer edge values are not bounded by the cell means. For \f$ n = 1 \f$ the cell is PCM,
+!! and for \f$ n = 2 \f$ the shared edge value is \f$ (\bar{u}_1 + \bar{u}_2)/2 \f$, so the two cells
+!! form the straight line (in index space) through the two means.
 
 end module Recon1d_EMPLM_CWK

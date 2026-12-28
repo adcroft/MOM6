@@ -336,4 +336,65 @@ logical function check_reconstruction(this, h, u)
 
 end function check_reconstruction
 
+!> \namespace recon1d_ppm
+!!
+!! In each cell, with \f$ x \f$ the position scaled to run from 0 at the left edge to 1 at the
+!! right edge, the piecewise parabolic reconstruction of Colella and Woodward, 1984
+!! \cite colella1984, is
+!! \f[
+!!   u(x) = u_L + \Delta u \, x + a_6 \, x (1 - x) , \qquad \Delta u = u_R - u_L ,
+!! \f]
+!! where \f$ u_L \f$ and \f$ u_R \f$ are the values at the left and right edges (ul and ur). The
+!! average over the cell is \f$ (u_L + u_R)/2 + a_6/6 \f$, which must equal the cell mean,
+!! \f$ \bar{u} \f$ (u_mean), so the curvature parameter (a6) is
+!! \f[
+!!   a_6 = 6 \bar{u} - 3 (u_L + u_R) = 3 (d_L - d_R) ,
+!! \f]
+!! with \f$ d_L = \bar{u} - u_L \f$ and \f$ d_R = u_R - \bar{u} \f$ (d_L and d_R). The
+!! reconstruction is therefore determined by the cell mean and the two edge values, which is how it
+!! is stored. Written from the right edge, it is
+!! \f[
+!!   u(x) = u_R - \Delta u \, (1 - x) + a_6 \, x (1 - x) .
+!! \f]
+!!
+!! The derivative with respect to \f$ x \f$, and the average over \f$ a \le x \le b \f$, are
+!! \f[
+!!   \frac{df}{dx} = \Delta u + a_6 (1 - 2 x) , \qquad
+!!   \frac{1}{b - a} \int_a^b u(x) \, dx = u_L + \Delta u \, m + a_6 (m - s) ,
+!! \f]
+!! where \f$ m = (a + b)/2 \f$ and \f$ s = (a^2 + a b + b^2)/3 \f$ are the averages of \f$ x \f$
+!! and \f$ x^2 \f$ over the interval. The value and average are evaluated from the equivalent form
+!! \f[
+!!   u(x) = u_L + s_L \left( 1 - (1 - x)^2 \right) + s_R \, x^2 , \qquad
+!!   s_L = 2 d_L - d_R , \qquad s_R = 2 d_R - d_L ,
+!! \f]
+!! where \f$ s_L \f$ and \f$ s_R \f$ are half the derivatives at the left and right edges. In a
+!! monotonic cell both have the sign of \f$ \Delta u \f$, so both terms change in the same direction,
+!! and the values, and the averages over consecutive intervals, are in order exactly, i.e. even after
+!! round-off. They are found from \f$ u_L \f$, or in the same way from \f$ u_R \f$, whichever is on
+!! the same side of \f$ \bar{u} \f$ as the result, so that they are exact at the edges. How
+!! these are evaluated so that they do not depend on the compiler is described with the code of
+!! [f()](\ref recon1d_ppm::f) and [average()](\ref recon1d_ppm::average).
+!!
+!! The parabola has its extremum at \f$ x = 1/2 + \Delta u / (2 a_6) \f$, which is within the cell
+!! when \f$ |\Delta u| < |a_6| \f$. The classes differ in how they estimate the edge values.
+!! [PPM_CW](\ref recon1d_ppm_cw::PPM_CW), [PPM_CWK](\ref recon1d_ppm_cwk::PPM_CWK) and
+!! [PPM_H4](\ref recon1d_ppm_h4::PPM_H4) then limit them as Colella and Woodward, 1984, so that each
+!! cell is monotonic: where the cell mean is an extremum of it and its neighbors the reconstruction is PCM,
+!! \f$ u_L = u_R = \bar{u} \f$; otherwise, if \f$ \Delta u \, a_6 > \Delta u^2 \f$, the left edge
+!! value is reset to \f$ u_L = 3 \bar{u} - 2 u_R \f$, which moves the extremum to the right edge
+!! (\f$ df/dx = 0 \f$ at \f$ x = 1 \f$), and if \f$ \Delta u \, a_6 < -\Delta u^2 \f$, the right
+!! edge value is reset to \f$ u_R = 3 \bar{u} - 2 u_L \f$, which moves it to the left edge.
+!!
+!! In summary, the classes differ as follows, and each is described in more detail in its module:
+!! - [PPM_CW](\ref recon1d_ppm_cw): the edge values of equation 1.6 of Colella and Woodward, 1984,
+!!   from the limited slopes of [PLM_CW](\ref recon1d_plm_cw), which depend on the cell thicknesses;
+!! - [PPM_CWK](\ref recon1d_ppm_cwk): the same edge values with uniform thicknesses, i.e. in index
+!!   space, and [EPPM_CWK](\ref recon1d_eppm_cwk), which also extrapolates linearly into the first
+!!   and last cells;
+!! - [PPM_H4](\ref recon1d_ppm_h4): the explicit fourth order edge values of White and Adcroft, 2008
+!!   \cite white2008;
+!! - [PPM_hybgen](\ref recon1d_ppm_hybgen): [PPM_CW](\ref recon1d_ppm_cw::PPM_CW) with PCM in vanished
+!!   layers.
+
 end module Recon1d_PPM

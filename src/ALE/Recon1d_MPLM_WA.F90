@@ -270,5 +270,16 @@ end function unit_tests
 
 !> \namespace recon1d_mplm_wa
 !!
+!! The slope before limiting is that of White and Adcroft, 2008 \cite white2008,
+!! \f[
+!!   \delta u_k = \frac{2 h_k}{2 h_k + h_{k-1} + h_{k+1}} \left( \bar{u}_{k+1} - \bar{u}_{k-1} \right) ,
+!! \f]
+!! which is limited as in \ref recon1d_plm_cw, giving \f$ \Delta u^{(1)}_k \f$, with PCM in the first and
+!! last cells. The slopes are then monotonized across the edges: if the left edge value of cell k,
+!! \f$ \bar{u}_k - \Delta u^{(1)}_k/2 \f$, is not between the right edge value of cell k-1,
+!! \f$ \bar{u}_{k-1} + \Delta u^{(1)}_{k-1}/2 \f$, and \f$ \bar{u}_k \f$, the magnitude of the slope
+!! is reduced to at most twice the distance from \f$ \bar{u}_k \f$ to the mean of those two edge
+!! values, and likewise at the right edge. Both cells that share an edge are adjusted towards the
+!! same value, so the reconstruction is monotonic across the column.
 
 end module Recon1d_MPLM_WA

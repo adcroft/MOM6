@@ -271,5 +271,27 @@ end function unit_tests
 
 !> \namespace recon1d_plm_cw
 !!
+!! This describes how [PLM_CW](\ref recon1d_plm_cw::PLM_CW) differs from the reconstruction common
+!! to the PLM classes, described in \ref recon1d_plm.
+!!
+!! The slope, \f$ \Delta u_k \f$, is the second order estimate of equation 1.7 of Colella and
+!! Woodward, 1984 \cite colella1984, which for cell thicknesses \f$ h \f$ is
+!! \f[
+!!   \delta u_k = \frac{h_k}{h_{k-1} + h_k + h_{k+1}} \left(
+!!     \frac{2 h_{k-1} + h_k}{h_k + h_{k+1}} \left( \bar{u}_{k+1} - \bar{u}_k \right)
+!!   + \frac{h_k + 2 h_{k+1}}{h_{k-1} + h_k} \left( \bar{u}_k - \bar{u}_{k-1} \right) \right) ,
+!! \f]
+!! and is \f$ (\bar{u}_{k+1} - \bar{u}_{k-1})/2 \f$ for uniform thicknesses. It is limited as in
+!! their equation 1.8,
+!! \f[
+!!   \Delta u_k = \mathrm{sgn}(\delta u_k) \min \left( |\delta u_k| ,
+!!     2 |\bar{u}_k - \bar{u}_{k-1}| , 2 |\bar{u}_{k+1} - \bar{u}_k| \right)
+!! \f]
+!! where \f$ (\bar{u}_{k+1} - \bar{u}_k)(\bar{u}_k - \bar{u}_{k-1}) > 0 \f$, and
+!! \f$ \Delta u_k = 0 \f$ otherwise. The first and last cells use PCM.
+!!
+!! Each edge value is bounded by the means of the two cells that share the edge, but the edge
+!! values of neighboring cells are not ordered across the edge, so the reconstruction is not
+!! monotonic across the column.
 
 end module Recon1d_PLM_CW

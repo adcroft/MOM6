@@ -329,5 +329,15 @@ end function unit_tests
 
 !> \namespace recon1d_ppm_cwk
 !!
+!! This is \ref recon1d_ppm_cw with the cell thicknesses taken to be uniform, i.e. in index space, so
+!! that the edge value between cells k-1 and k is
+!! \f[
+!!   u_{k-1/2} = \frac{1}{2} \left( \bar{u}_{k-1} + \bar{u}_k \right)
+!!     + \frac{1}{6} \left( \Delta u_{k-1} - \Delta u_k \right) ,
+!! \f]
+!! with the limited slopes of \ref recon1d_plm_cwk, extrapolated in the first and last cells as in
+!! \ref recon1d_ppm_cw. The edge values are bounded in the same way, and limited as in
+!! \ref recon1d_ppm. The reconstruction does not depend on the thicknesses, and has fourth order
+!! accuracy only where they are uniform.
 
 end module Recon1d_PPM_CWK

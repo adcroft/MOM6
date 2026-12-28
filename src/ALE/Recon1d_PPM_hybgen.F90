@@ -138,5 +138,7 @@ end function unit_tests
 
 !> \namespace recon1d_ppm_hybgen
 !!
+!! The edge values are those of \ref recon1d_ppm_cw, after which a vanished cell,
+!! \f$ h_k \le h_{neglect} \f$, uses PCM, \f$ u_{L,k} = u_{R,k} = \bar{u}_k \f$.
 
 end module Recon1d_PPM_hybgen

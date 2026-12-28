@@ -13,8 +13,8 @@
 !! are also those of equation 1.6 of Colella and Woodward, 1984 \cite colella1984, with the
 !! unlimited slopes of their equation 1.7. The edges next to the first and last cells use the four
 !! cells at the end of the column. The h4 edge values are calculated as weighted means of the
-!! edge values of the parabolas that fit three successive cells (h3), as described in
-!! reconstruct(). With three cells, the edge values are those of the parabola.
+!! edge values of the parabolas that fit three successive cells (h3), as described at the end of
+!! this module. With three cells, the edge values are those of the parabola.
 !!
 !! An edge value outside the range of the cell means on either side is then replaced by the nearer
 !! of the two means. Finally the standard limiter of Colella and Woodward, 1984, is applied, and
@@ -361,5 +361,29 @@ end function unit_tests
 
 !> \namespace recon1d_ppm_h4
 !!
+!! The h3 estimates are the edge values of the parabola that fits the means of three successive
+!! cells. The h4 edge value between cells 1 and 2 is the mean of the h3 estimates of the two
+!! parabolas that include both cells, \f$ P_l \f$ from cells 0, 1 and 2, and \f$ P_r \f$ from
+!! cells 1, 2 and 3, weighted by the thicknesses of the cells that each does not share,
+!! \f[
+!!   u_{3/2} = \frac{(h_0 + h_1) P_r + (h_2 + h_3) P_l}{h_0 + h_1 + h_2 + h_3} .
+!! \f]
+!! Next to the first and last cells, numbering the cells from the end of the column, the
+!! one-sided h4 edge value is
+!! \f[
+!!   u_{3/2} = \frac{h_1 P_b + (h_2 + h_3 + h_4) P_a}{h_1 + h_2 + h_3 + h_4} ,
+!! \f]
+!! where \f$ P_a \f$ is the h3 estimate from cells 1, 2 and 3, and \f$ P_b \f$ is the value of the
+!! parabola that fits cells 2, 3 and 4 at its outer edge. Both follow from Neville's recurrence for
+!! the quartic primitive function. With three cells the edge values are the h3 estimates.
+!!
+!! An edge value outside the range of the means of the two cells that share it is replaced by the
+!! nearer mean,
+!! \f[
+!!   u_{k+1/2} \leftarrow \max( \min( u_{k+1/2}, \max(\bar{u}_k, \bar{u}_{k+1}) ),
+!!   \min(\bar{u}_k, \bar{u}_{k+1}) ) ,
+!! \f]
+!! which varies continuously with the edge value. The limiter of \ref recon1d_ppm is then applied,
+!! and the first and last cells use PCM.
 
 end module Recon1d_PPM_H4

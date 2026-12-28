@@ -262,5 +262,21 @@ end function unit_tests
 
 !> \namespace recon1d_mplm_cwk
 !!
+!! A first pass gives the limited slopes, \f$ \Delta u^{(1)}_k \f$, and edge values of
+!! \ref recon1d_plm_cwk. The two edge values at each interior interface are then averaged,
+!! \f[
+!!   \hat{u}_{k-1/2} = \frac{1}{2} \left( u_{R,k-1} + u_{L,k} \right) ,
+!! \f]
+!! and the slope of each interior cell is limited again, with these averages in place of the
+!! neighboring cell means,
+!! \f[
+!!   \Delta u_k = \mathrm{sgn}(\Delta u^{(1)}_k) \min \left( |\Delta u^{(1)}_k| ,
+!!     2 |\bar{u}_k - \hat{u}_{k-1/2}| , 2 |\hat{u}_{k+1/2} - \bar{u}_k| \right)
+!! \f]
+!! where \f$ (\hat{u}_{k+1/2} - \bar{u}_k)(\bar{u}_k - \hat{u}_{k-1/2}) > 0 \f$, and
+!! \f$ \Delta u_k = 0 \f$ otherwise. Each edge value then lies between its cell mean and the
+!! averaged value at that edge, which the two cells sharing the edge have in common, so the edge
+!! values are ordered across each edge and the reconstruction is monotonic across the column. The
+!! first and last cells use PCM.
 
 end module Recon1d_MPLM_CWK

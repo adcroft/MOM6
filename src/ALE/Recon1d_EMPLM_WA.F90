@@ -220,5 +220,20 @@ end function unit_tests
 
 !> \namespace recon1d_emplm_wa
 !!
+!! The interior cells are those of \ref recon1d_mplm_wa. The first and last cells, which are PCM there,
+!! are given a slope. For the first cell, with
+!! \f[
+!!   u_{h2} = \frac{h_2 \bar{u}_1 + h_1 \bar{u}_2}{h_1 + h_2}
+!! \f]
+!! the thickness-weighted linear interpolation of the two cell means to their shared edge, the
+!! slope is
+!! \f[
+!!   \Delta u_1 = \mathrm{sgn}(\bar{u}_2 - \bar{u}_1) \min \left( 2 |u_{h2} - \bar{u}_1| ,
+!!     2 |u_{L,2} - \bar{u}_1| \right) ,
+!! \f]
+!! where \f$ u_{L,2} \f$ is the left edge value of the second cell, and the last cell is treated in
+!! the same way using cell n-1. The edge value shared with the interior neighbor is bounded by
+!! \f$ \bar{u}_1 \f$ and \f$ u_{L,2} \f$, but the outer edge value is not bounded. This
+!! extrapolation is used by White et al., 2009 \cite white2009, during grid generation.
 
 end module Recon1d_EMPLM_WA

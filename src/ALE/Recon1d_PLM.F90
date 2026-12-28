@@ -309,4 +309,61 @@ subroutine destroy(this)
 
 end subroutine destroy
 
+!> \namespace recon1d_plm
+!!
+!! In each cell, with \f$ x \f$ the position scaled to run from 0 at the left edge to 1 at the
+!! right edge, the piecewise linear reconstruction of van Leer, 1977 \cite van_leer_1977, is
+!! \f[
+!!   u(x) = u_L + \Delta u \, x , \qquad \Delta u = u_R - u_L ,
+!! \f]
+!! where \f$ u_L \f$ and \f$ u_R \f$ are the values at the left and right edges (ul and ur), and
+!! the slope, \f$ \Delta u \f$, is expressed as the difference across the cell. The average over
+!! the cell is \f$ (u_L + u_R)/2 \f$, which should equal the cell mean, \f$ \bar{u} \f$ (u_mean),
+!! since
+!! \f[
+!!   u_L = \bar{u} - \frac{\Delta u}{2} , \qquad u_R = \bar{u} + \frac{\Delta u}{2} .
+!! \f]
+!! In most papers, the scheme is expressed only in terms of \f$ \bar{u} \f$ and \f$ \Delta u \f$ but
+!! for the purposes of ensuring precise properties, such as monotonicity at cell boundaries, we use
+!! the edge values, which over-describe the reconstruction (with one extra degree of freedom). In
+!! short, the reconstruction is stored as the cell mean and the two edge values. The changes from
+!! the left edge to the mean, \f$ d_L = \bar{u} - u_L \f$, and from the mean to the right edge,
+!! \f$ d_R = u_R - \bar{u} \f$ (d_L and d_R), are both \f$ \Delta u / 2 \f$, though with round-off
+!! they can differ in the last bit.
+!!
+!! The value, its derivative with respect to \f$ x \f$, and the average over \f$ a \le x \le b \f$,
+!! are
+!! \f[
+!!   f(x) = u_L + \Delta u \, x = u_R - \Delta u \, (1 - x) , \qquad
+!!   \frac{df}{dx} = \Delta u , \qquad
+!!   \frac{1}{b - a} \int_a^b u(x) \, dx = \bar{u} + \Delta u \left( \frac{a + b}{2} - \frac{1}{2} \right) ,
+!! \f]
+!! and, where \f$ \Delta u \ne 0 \f$, the position at which the reconstruction has the value
+!! \f$ t \f$ is \f$ x = (t - u_L) / \Delta u \f$. How these are evaluated so that they are exact at
+!! the edges and do not depend on the compiler is described with the code of
+!! [f()](\ref recon1d_plm::f) and [average()](\ref recon1d_plm::average).
+!!
+!! The classes differ in how they estimate the slope. Except in
+!! [PLM_WLS](\ref recon1d_plm_wls::PLM_WLS), the slope is then limited so that, in exact
+!! arithmetic, each edge value lies between the cell mean and the mean of the neighboring cell that
+!! shares the edge, i.e. for cell k
+!! \f[
+!!   |\Delta u_k| \le 2 \min \left( |\bar{u}_k - \bar{u}_{k-1}| , |\bar{u}_{k+1} - \bar{u}_k| \right) ,
+!! \f]
+!! and the slope is zero (PCM) where \f$ \bar{u}_k \f$ is an extremum of the three cell means, so
+!! that the reconstruction does not extend beyond the range of the neighboring cell means.
+!!
+!! In summary, the classes differ as follows, and each is described in more detail in its module:
+!! - [PLM_CW](\ref recon1d_plm_cw): the slope of Colella and Woodward, 1984 \cite colella1984, which
+!!   depends on the cell thicknesses;
+!! - [PLM_CWK](\ref recon1d_plm_cwk): the same slope with uniform thicknesses, i.e. in index space;
+!! - [MPLM_CWK](\ref recon1d_mplm_cwk): [PLM_CWK](\ref recon1d_plm_cwk::PLM_CWK) followed by a
+!!   second limiting pass that makes the column monotonic, and [EMPLM_CWK](\ref recon1d_emplm_cwk),
+!!   which also extrapolates into the first and last cells;
+!! - [PLM_hybgen](\ref recon1d_plm_hybgen): the slope of the hybgen module of Hycom;
+!! - [MPLM_WA](\ref recon1d_mplm_wa): the slope of White and Adcroft, 2008 \cite white2008,
+!!   monotonized across the edges, and [EMPLM_WA](\ref recon1d_emplm_wa), which also extrapolates
+!!   into the first and last cells;
+!! - [PLM_WLS](\ref recon1d_plm_wls): a weighted least squares slope, which is not limited.
+
 end module Recon1d_PLM

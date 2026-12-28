@@ -29,8 +29,9 @@ contains
 !! only tested if the reconstruction claims them. The other tests apply to all reconstructions:
 !! set_PCM_cells(), that the average over a whole cell is the cell mean (bitwise, if the exact mean
 !! is claimed, and otherwise to round-off), that the averages over adjacent intervals add up, that
-!! the averages over the pieces of a divided cell add up to the cell mean, and the reconstruction's
-!! own consistency checks, check_reconstruction().
+!! the averages over the pieces of a divided cell add up to the cell mean, that the averages agree with
+!! the quadrature of f(), that dfdx() is the derivative of f(), and the reconstruction's own consistency
+!! checks, check_reconstruction().
 !!
 !! The claims are set by init(), so the reconstruction must be initialized. The state of the
 !! reconstruction is replaced, and the state of the random number generator is restored on
@@ -119,9 +120,9 @@ logical function check_properties(recon, verbose, stdout, stderr, label)
   enddo
   call test%test( fails, 'PCM in indicated cells' )
 
-  ! The tolerances of the whole cell mean, additivity and partition tests are a little larger than the
-  ! largest errors found in 50 times as many columns with the gfortran, ifx and nvfortran compilers, at
-  ! all optimization levels tested, so that any loss of accuracy is caught
+  ! The tolerances of the whole cell mean, additivity, partition, quadrature and derivative tests are a
+  ! little larger than the largest errors found in at least 50 times as many columns with the gfortran,
+  ! ifx and nvfortran compilers, at all optimization levels tested, so that any loss of accuracy is caught
   call random_seed( put=seed ) ! So that the columns do not depend on the tests above
   do n = recon%min_cells(), 12
     write(n_str,'(i0)') n
@@ -144,6 +145,18 @@ logical function check_properties(recon, verbose, stdout, stderr, label)
   do n = recon%min_cells(), 12
     write(n_str,'(i0)') n
     call test%test( test_partition(recon, n, 100, 1.5, stdout), 'partition, n='//trim(n_str) )
+  enddo
+
+  call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+  do n = recon%min_cells(), 12
+    write(n_str,'(i0)') n
+    call test%test( test_quadrature(recon, n, 300, 2.5, stdout), 'quadrature, n='//trim(n_str) )
+  enddo
+
+  call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+  do n = recon%min_cells(), 12
+    write(n_str,'(i0)') n
+    call test%test( test_derivative(recon, n, 300, 4.5, stdout), 'derivative, n='//trim(n_str) )
   enddo
 
   if (recon%claims_monotonic_averages) then
@@ -329,6 +342,184 @@ logical function test_partition(recon, n, niter, tol, stdout)
   enddo
 
 end function test_partition
+
+!> Returns true if, in any of niter random columns, the average over a random interval in any cell
+!! differs from the average found by quadrature of f(x) by more than tol*epsilon(u) relative to the
+!! largest of |u(k)|, |f(k,0)| and |f(k,1)|
+!!
+!! This tests that average() is the average of f(). The quadrature is exact, to round-off, for
+!! polynomials of degree five or less. The difference is relative to the values in the whole cell,
+!! rather than in the interval, because f() may be evaluated from the edge values.
+logical function test_quadrature(recon, n, niter, tol, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  real,           intent(in)    :: tol    !< Tolerance as a multiple of epsilon [nondim]
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: x(2) ! Random positions within a cell [nondim]
+  real :: xa, xb ! The positions, x, in increasing order [nondim]
+  real :: u_avg ! The average from xa to xb [A]
+  real :: u_quad ! The average from xa to xb found by quadrature [A]
+  real :: u_max ! The largest magnitude of the mean and edge values of a cell [A]
+  integer :: iter, k
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_quadrature = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      call random_number( x ) ! x = 0.0 ... 1.0
+      xa = minval(x)
+      xb = maxval(x)
+      u_avg = recon%average(k, xa, xb)
+      u_quad = average_by_quadrature(recon, k, xa, xb)
+      u_max = max( abs(u(k)), abs(recon%f(k, 0.)), abs(recon%f(k, 1.)) )
+      ! This form of the comparison also fails if either average is a NaN
+      if (.not. (abs(u_avg - u_quad) <= ( tol * epsilon(u) ) * u_max)) then
+        test_quadrature = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0,a,2f9.6)') 'test_quadrature: iter=', iter, ' k=', k, ' x=', xa, xb
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        write(stdout,*) ' average, quadrature=', u_avg, u_quad
+        return
+      endif
+    enddo
+  enddo
+
+end function test_quadrature
+
+!> Average between xa and xb for cell k found by quadrature of f(x) [A]
+!!
+!! This uses the four-point Gauss-Lobatto rule, which is exact, to round-off, if f(x) is a polynomial of
+!! degree five or less, and is otherwise sixth order accurate in the width of the interval. It does not
+!! use average(), so that it can be used to test it.
+!!
+!! It is assumed that 0<=xa<=1, 0<=xb<=1, and xa<=xb
+real function average_by_quadrature(recon, k, xa, xb)
+  class(Recon1d), intent(in) :: recon !< The reconstruction to average
+  integer,        intent(in) :: k     !< Cell number
+  real,           intent(in) :: xa    !< Start of averaging interval on element (0 to 1) [nondim]
+  real,           intent(in) :: xb    !< End of averaging interval on element (0 to 1) [nondim]
+  ! Local variables
+  real, parameter :: offset = 0.27639320225002103 ! Distance of the interior points from the ends of
+                             ! an interval of unit width, ( 1 - 1/sqrt(5) ) / 2 [nondim]
+  real, parameter :: I12 = 1. / 12. ! The weight of the ends of the interval [nondim]
+  real :: dx                 ! Distance of the interior points from the ends of the interval [nondim]
+  real :: f_a, f_b           ! Values at the ends of the interval [A]
+  real :: f_1, f_2           ! Values at the interior points nearer to xa and xb [A]
+  real :: corr               ! The contribution of the ends, relative to the interior points [A]
+
+  ! Subtracting from 1 twice makes dx a multiple of epsilon/2. If xa and xb are also multiples of
+  ! epsilon/2, which they are if 1-xa and 1-xb are exact, then so are the positions of the interior
+  ! points, and the points used for the reflected interval are exactly the reflected points.
+  dx = ( offset * ( xb - xa ) )
+  dx = ( 1. - dx )
+  dx = ( 1. - dx )
+
+  f_a = recon%f(k, xa)
+  f_1 = recon%f(k, xa + dx)
+  f_2 = recon%f(k, xb - dx)
+  f_b = recon%f(k, xb)
+
+  ! This is ( ( f_a + f_b ) + 5 ( f_1 + f_2 ) ) / 12, written so that it is exact if f(x) is uniform
+  ! and so that exchanging left and right does not change the result
+  corr = ( I12 * ( ( f_a - f_1 ) + ( f_b - f_2 ) ) )
+  average_by_quadrature = ( ( 0.5 * ( f_1 + f_2 ) ) + corr )
+
+end function average_by_quadrature
+
+!> Returns true if, in any of niter random columns, the change in f(x) across a random interval in any
+!! cell differs from the integral of dfdx(x) over the interval by more than tol*epsilon(u) relative to
+!! the largest of |u(k)|, |f(k,0)| and |f(k,1)|
+!!
+!! This tests that dfdx() is the derivative of f(). The integral is found by quadrature that is exact,
+!! to round-off, if f(x) is a polynomial of degree six or less. The integral is used, rather than
+!! differences of f(x), because dividing by the width of a narrow interval amplifies round-off.
+logical function test_derivative(recon, n, niter, tol, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  real,           intent(in)    :: tol    !< Tolerance as a multiple of epsilon [nondim]
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: x(2) ! Random positions within a cell [nondim]
+  real :: xa, xb ! The positions, x, in increasing order [nondim]
+  real :: df     ! The change in f(x) from xa to xb [A]
+  real :: df_int ! The integral of dfdx(x) from xa to xb [A]
+  real :: u_max  ! The largest magnitude of the mean and edge values of a cell [A]
+  integer :: iter, k
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_derivative = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      call random_number( x ) ! x = 0.0 ... 1.0
+      xa = minval(x)
+      xb = maxval(x)
+      df = recon%f(k, xb) - recon%f(k, xa)
+      df_int = ( xb - xa ) * average_dfdx_by_quadrature(recon, k, xa, xb)
+      u_max = max( abs(u(k)), abs(recon%f(k, 0.)), abs(recon%f(k, 1.)) )
+      ! This form of the comparison also fails if either change is a NaN
+      if (.not. (abs(df - df_int) <= ( tol * epsilon(u) ) * u_max)) then
+        test_derivative = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0,a,2f9.6)') 'test_derivative: iter=', iter, ' k=', k, ' x=', xa, xb
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        write(stdout,*) ' change in f, integral of dfdx=', df, df_int
+        return
+      endif
+    enddo
+  enddo
+
+end function test_derivative
+
+!> Average of dfdx(x) between xa and xb for cell k found by quadrature [A]
+!!
+!! This uses the same points and weights as average_by_quadrature(), and so is exact, to round-off, if
+!! dfdx(x) is a polynomial of degree five or less.
+!!
+!! It is assumed that 0<=xa<=1, 0<=xb<=1, and xa<=xb
+real function average_dfdx_by_quadrature(recon, k, xa, xb)
+  class(Recon1d), intent(in) :: recon !< The reconstruction to average
+  integer,        intent(in) :: k     !< Cell number
+  real,           intent(in) :: xa    !< Start of averaging interval on element (0 to 1) [nondim]
+  real,           intent(in) :: xb    !< End of averaging interval on element (0 to 1) [nondim]
+  ! Local variables
+  real, parameter :: offset = 0.27639320225002103 ! Distance of the interior points from the ends of
+                             ! an interval of unit width, ( 1 - 1/sqrt(5) ) / 2 [nondim]
+  real, parameter :: I12 = 1. / 12. ! The weight of the ends of the interval [nondim]
+  real :: dx                 ! Distance of the interior points from the ends of the interval [nondim]
+  real :: s_a, s_b           ! Slopes at the ends of the interval [A]
+  real :: s_1, s_2           ! Slopes at the interior points nearer to xa and xb [A]
+  real :: corr               ! The contribution of the ends, relative to the interior points [A]
+
+  ! Subtracting from 1 twice makes dx a multiple of epsilon/2, for the reasons given in
+  ! average_by_quadrature()
+  dx = ( offset * ( xb - xa ) )
+  dx = ( 1. - dx )
+  dx = ( 1. - dx )
+
+  s_a = recon%dfdx(k, xa)
+  s_1 = recon%dfdx(k, xa + dx)
+  s_2 = recon%dfdx(k, xb - dx)
+  s_b = recon%dfdx(k, xb)
+
+  ! This is ( ( s_a + s_b ) + 5 ( s_1 + s_2 ) ) / 12, written so that it is exact if dfdx(x) is uniform
+  ! and so that exchanging left and right does not change the result
+  corr = ( I12 * ( ( s_a - s_1 ) + ( s_b - s_2 ) ) )
+  average_dfdx_by_quadrature = ( ( 0.5 * ( s_1 + s_2 ) ) + corr )
+
+end function average_dfdx_by_quadrature
 
 !> Fills a column with random thicknesses, of which a given fraction are zero on average, and
 !! random cell means, that use the full mantissa
@@ -799,6 +990,25 @@ end function test_u_scaling
 !!   cell in this way. In exact arithmetic it follows from the cell mean and additivity, which are
 !!   the cases of one and two pieces, so this tests that they still hold together, in floating
 !!   point, when there are many pieces. It is tested with 20 pieces, some of zero width, to 1.5 epsilon.
+!! - Quadrature ([test_quadrature()](\ref recon1d_properties::test_quadrature)): average() is the
+!!   average of f(),
+!!   \f[ A_k(a,b) = \frac{1}{b-a} \int_a^b f_k(x) \, dx , \f]
+!!   where the integral is found by quadrature, using only f(). The other properties of the averages
+!!   can hold for averages of a different function than f(), so a failure means that average() and f()
+!!   are not of the same reconstruction. The
+!!   [quadrature](\ref recon1d_properties::average_by_quadrature) is the four-point Gauss-Lobatto rule,
+!!   \f[ \frac{1}{12} \left( f_k(a) + 5 f_k(a+\delta) + 5 f_k(b-\delta) + f_k(b) \right) , \qquad
+!!      \delta = \frac{b-a}{2} \left( 1 - \frac{1}{\sqrt{5}} \right) , \f]
+!!   which is exact, other than for round-off, for polynomials of degree five or less. It is tested to
+!!   2.5 epsilon, most of which is the round-off in the quadrature.
+!! - Derivative ([test_derivative()](\ref recon1d_properties::test_derivative)): dfdx() is the
+!!   derivative of f(). This is tested in the form
+!!   \f[ f_k(b) - f_k(a) = \int_a^b \frac{df_k}{dx} \, dx , \f]
+!!   where the integral is found by the same quadrature as above, but of dfdx(). Unlike differences of
+!!   \f$ f_k \f$ divided by the width of the interval, this does not amplify round-off when the interval
+!!   is narrow. A failure means that dfdx() and f() are not of the same reconstruction, which would, for
+!!   example, slow or prevent the convergence of x(). The quadrature is exact, other than for round-off,
+!!   if f() is a polynomial of degree six or less. It is tested to 4.5 epsilon.
 !! - PCM cells ([test_PCM_cells()](\ref recon1d_properties::test_pcm_cells)): after set_PCM_cells(),
 !!   \f$ f_k(x) = A_k(a,b) = \bar{u}_k \f$ and \f$ df_k/dx = 0 \f$ bitwise in the indicated cells, and
 !!   the other cells are unchanged.

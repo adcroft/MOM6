@@ -88,8 +88,6 @@ subroutine reconstruct(this, h, u)
   real :: u0, u1, u2 ! Far left, left, and right cell values [A]
   real :: edge ! Edge value between cell k-1 and k [A]
   real :: u_min, u_max ! Minimum and maximum value across edge [A]
-  real :: a6 ! Colella and Woodward curvature [A]
-  real :: du ! Difference between edges across cell [A]
   real :: slp(this%n) ! PLM slope [A]
   real, parameter :: one_sixth = 1. / 6. ! 1/6 [nondim]
   integer :: k, n
@@ -125,31 +123,24 @@ subroutine reconstruct(this, h, u)
   this%ur(n) = u(n) ! PCM
   this%ul(n) = u(n) ! PCM
 
+  ! The standard limiter of Colella and Woodward, 1984. Other than at extrema of the cell means,
+  ! an edge value is reset if the parabola would otherwise have an extremum within the cell. The
+  ! conditions are the same as du*a6 > du**2 and du*a6 < -du**2, with du and a6 as defined in
+  ! recon1d_ppm, but compare the same quantity that is then added to the mean, so that even with
+  ! round-off the edge value only moves towards the mean, and stays bounded by the neighboring cell mean.
   do k = 2, n-1 ! Loop over interior cells
     u0 = u(k-1)
     u1 = u(k)
     u2 = u(k+1)
-    a6 = 3.0 * ( ( u1 - this%ul(k) ) + ( u1 - this%ur(k) ) )
-    du = this%ur(k) - this%ul(k)
     if ( ( u2 - u1 ) * ( u1 - u0 ) <= 0.0 ) then ! Large scale extrema
       this%ul(k) = u1
       this%ur(k) = u1
-    elseif ( du * a6 > du * du ) then ! Extrema on right
-      edge = u1 + 2.0 * ( u1 - this%ur(k) )
-    ! u_min = min( u0, u1 )
-    ! u_max = max( u0, u1 )
-    ! edge = max( min( edge, u_max), u_min )
-      this%ul(k) = edge
-    elseif ( du * a6 < - du * du ) then ! Extrema on left
-      edge = u1 + 2.0 * ( u1 - this%ul(k) )
-    ! u_min = min( u1, u2 )
-    ! u_max = max( u1, u2 )
-    ! edge = max( min( edge, u_max), u_min )
-      this%ur(k) = edge
+    elseif ( 2.0 * abs( u1 - this%ur(k) ) < abs( u1 - this%ul(k) ) ) then ! Extrema on right
+      this%ul(k) = ( u1 + ( 2.0 * ( u1 - this%ur(k) ) ) )
+    elseif ( 2.0 * abs( u1 - this%ul(k) ) < abs( u1 - this%ur(k) ) ) then ! Extrema on left
+      this%ur(k) = ( u1 + ( 2.0 * ( u1 - this%ul(k) ) ) )
     endif
   enddo
-
-  ! After the limiter, are ur and ul bounded???? -AJA
 
   ! Store mean
   do k = 1, n

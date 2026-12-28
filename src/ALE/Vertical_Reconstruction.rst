@@ -154,7 +154,7 @@ As the OM4-era schemes do, they use :api:`recon1d_mplm_wa_poly` (or :api:`recon1
 
 The other class-based schemes do not use these options, which are not read if neither the tracer nor the velocity remapping scheme uses them.
 
-The classes are related by inheritance as follows, where each class extends the one above it to which it is connected, and ``*`` marks the classes that reproduce an OM4-era scheme. The abstract classes recon1d_plm::plm and recon1d_ppm::ppm hold the edge values and checks common to the PLM and PPM classes.
+The classes are related by inheritance as follows, where each class extends the one above it to which it is connected, and ``*`` marks the classes that reproduce an OM4-era scheme. The abstract classes recon1d_plm::plm and recon1d_ppm::ppm hold the edge values, and the evaluation, averages, derivative, replacement with PCM, deallocation and consistency checks that are common to the PLM and PPM classes.
 
 .. code-block:: text
 
@@ -166,12 +166,12 @@ The classes are related by inheritance as follows, where each class extends the 
    │   │   │   ├── EMPLM_WA
    │   │   │   └── MPLM_WA_poly          *
    │   │   │       └── EMPLM_WA_poly     *
-   │   │   └── PLM_CWK
-   │   │       └── MPLM_CWK
-   │   │           └── EMPLM_CWK
-   │   ├── PLM_hybgen
-   │   │   └── PLM_hybgen_poly           *
-   │   │       └── EPLM_hybgen_poly      *
+   │   │   ├── PLM_CWK
+   │   │   │   └── MPLM_CWK
+   │   │   │       └── EMPLM_CWK
+   │   │   └── PLM_hybgen
+   │   │       └── PLM_hybgen_poly       *
+   │   │           └── EPLM_hybgen_poly  *
    │   └── PLM_WLS
    └── PPM (abstract)
        ├── PPM_CW

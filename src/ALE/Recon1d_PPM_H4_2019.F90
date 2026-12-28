@@ -32,7 +32,8 @@ public PPM_H4_2019
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - dfdx()                 -> recon1d_ppm.dfdx()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
@@ -52,8 +53,6 @@ contains
   procedure :: average => average
   !> Implementation of evaluating the PPM_H4_2019 reconstruction at a point [A]
   procedure :: f => f
-  !> Implementation of the derivative of the PPM_H4_2019 reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of deallocation for PPM_H4_2019
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PPM_H4_2019 reconstruction
@@ -166,23 +165,6 @@ real function f(this, k, x)
   f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
 
 end function f
-
-!> Derivative of PPM_H4_2019 reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PPM_H4_2019), intent(in) :: this !< This reconstruction
-  integer,            intent(in) :: k    !< Cell number
-  real,               intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
-
-  dfdx = du + a6 * ( 1.0 - 2.0 * xc )
-
-end function dfdx
 
 !> Average between xa and xb for cell k of a 1D PPM reconstruction [A]
 real function average(this, k, xa, xb)

@@ -27,15 +27,15 @@ public EPLM_hybgen_poly
 !! - reconstruct()             *locally defined
 !! - average()              -> recon1d_plm_hybgen_poly.average()
 !! - f()                    -> recon1d_plm_hybgen_poly.f()
-!! - dfdx()                 -> recon1d_plm_hybgen_poly        -> recon1d_plm_hybgen.dfdx()
-!! - x()                    -> recon1d_type.x()
+!! - dfdx()                 -> recon1d_plm_hybgen_poly        -> recon1d_plm_hybgen -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()              -> recon1d_plm_hybgen_poly.destroy()
 !! - set_PCM_cells()        -> recon1d_plm_hybgen_poly.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - min_cells()            -> recon1d_type.one_cell()
-!! - init_parent()          -> recon1d_plm_hybgen_poly        -> recon1d_plm_hybgen.init()
+!! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> recon1d_plm_hybgen_poly.reconstruct()
 type, extends (PLM_hybgen_poly) :: EPLM_hybgen_poly
 

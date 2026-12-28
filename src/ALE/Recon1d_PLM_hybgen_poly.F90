@@ -29,14 +29,15 @@ public PLM_hybgen_poly
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                 -> recon1d_plm_hybgen.dfdx()
+!! - dfdx()                 -> recon1d_plm_hybgen -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()           -> recon1d_plm_hybgen.unit_tests() (so reports as "PLM_hybgen:unit_tests")
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - min_cells()            -> recon1d_type.one_cell()
-!! - init_parent()          -> recon1d_plm_hybgen.init()
+!! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_hybgen) :: PLM_hybgen_poly
   real, allocatable :: slp(:) !< Right minus left edge values, as used by the OM4-era average() [A]

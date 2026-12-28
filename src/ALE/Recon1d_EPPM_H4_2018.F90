@@ -27,7 +27,7 @@ public EPPM_H4_2018
 !! - reconstruct()             *locally defined
 !! - average()              -> recon1d_eppm_h4_2019           -> recon1d_ppm_h4_2019.average()
 !! - f()                    -> recon1d_eppm_h4_2019           -> recon1d_ppm_h4_2019.f()
-!! - dfdx()                 -> recon1d_eppm_h4_2019           -> recon1d_ppm_h4_2019.dfdx()
+!! - dfdx()                 -> recon1d_ppm.dfdx()
 !! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()           -> recon1d_eppm_h4_2019.unit_tests()

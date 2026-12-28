@@ -17,7 +17,8 @@
 module Recon1d_PLM_hybgen
 
 use numerical_testing_type, only : testing
-use Recon1d_PLM, only : PLM, bounded_edges
+use Recon1d_PLM, only : bounded_edges
+use Recon1d_PLM_CW, only : PLM_CW
 
 implicit none ; private
 
@@ -28,73 +29,34 @@ public PLM_hybgen
 !! This implementation is a refactor of hybgen_plm_coefs() from mom_hybgen_remap.
 !!
 !! The source for the methods ultimately used by this class are:
-!! - init()                    *locally defined
+!! - init()                 -> recon1d_plm_cw.init()
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
-!! - x()                    -> recon1d_plm_cw.x()
+!! - average()            -> recon1d_plm.average()
+!! - f()                  -> recon1d_plm.f()
+!! - dfdx()               -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
-!! - destroy()                 *locally defined
-!! - set_PCM_cells()           *locally defined
+!! - destroy()              -> recon1d_plm.destroy()
+!! - set_PCM_cells()        -> recon1d_plm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - min_cells()            -> recon1d_type.one_cell()
-!! - init_parent()          -> init()
+!! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
-type, extends (PLM) :: PLM_hybgen
+type, extends (PLM_CW) :: PLM_hybgen
 
 contains
-  !> Implementation of the PLM_hybgen initialization
-  procedure :: init => init
   !> Implementation of the PLM_hybgen reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_hybgen average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PLM_hybgen reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PLM_hybgen reconstruction at a point [A]
-  procedure :: dfdx => dfdx
-  !> Implementation of deallocation for PLM_hybgen
-  procedure :: destroy => destroy
-  !> Implementation of setting PCM in indicated cells of the PLM_hybgen reconstruction
-  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of unit tests for the PLM_hybgen reconstruction
   procedure :: unit_tests => unit_tests
 
-  !> Duplicate interface to init()
-  procedure :: init_parent => init
   !> Duplicate interface to reconstruct()
   procedure :: reconstruct_parent => reconstruct
 
 end type PLM_hybgen
 
 contains
-
-!> Initialize a 1D PLM reconstruction for n cells
-subroutine init(this, n, h_neglect, check)
-  class(PLM_hybgen),     intent(out) :: this      !< This reconstruction
-  integer,           intent(in)  :: n         !< Number of cells in this column
-  real, optional,    intent(in)  :: h_neglect !< A negligibly small width used in cell reconstructions [H]
-  logical, optional, intent(in)  :: check     !< If true, enable some consistency checking
-
-  this%n = n
-
-  allocate( this%u_mean(n) )
-  allocate( this%ul(n) )
-  allocate( this%ur(n) )
-
-  this%h_neglect = tiny( this%u_mean(1) )
-  if (present(h_neglect)) this%h_neglect = h_neglect
-  this%check = .false.
-  if (present(check)) this%check = check
-
-  this%is_initialized = .true.
-
-  ! PLM is not globally monotonic, so the edge values are not ordered across edges
-  this%check_edges_ordered = .false.
-
-end subroutine init
 
 !> Calculate a 1D PLM reconstructions based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
@@ -167,85 +129,6 @@ subroutine reconstruct(this, h, u)
   this%ur(n) = u(n)
 
 end subroutine reconstruct
-
-!> Value of PLM_hybgen reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
-
-  du = this%ur(k) - this%ul(k)
-  xc = max( 0., min( 1., x ) )
-
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
-
-end function f
-
-!> Derivative of PLM_hybgen reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Two estimates of the average [A]
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k) - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k) - this%ur(k) ) * ( 1. - xmab )
-
-  ! Since u_a and u_b are both bounded, this preserves uniformity. Using both expressions
-  ! equally makes the average reflection symmetric.
-  average = 0.5 * ( u_a + u_b )
-
-end function average
-
-!> Deallocate the PLM reconstruction
-subroutine destroy(this)
-  class(PLM_hybgen), intent(inout) :: this !< This reconstruction
-
-  deallocate( this%u_mean, this%ul, this%ur )
-
-end subroutine destroy
-
-!> Replace the reconstruction with PCM in the cells where PCM_cell is true
-subroutine set_PCM_cells(this, PCM_cell)
-  class(PLM_hybgen), intent(inout) :: this        !< This reconstruction
-  logical,           intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
-  ! Local variables
-  integer :: k
-
-  do k = 1, this%n
-    if (PCM_cell(k)) then
-      this%ul(k) = this%u_mean(k)
-      this%ur(k) = this%u_mean(k)
-    endif
-  enddo
-
-end subroutine set_PCM_cells
 
 !> Runs PLM_hybgen reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)

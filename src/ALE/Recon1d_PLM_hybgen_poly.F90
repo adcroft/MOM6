@@ -76,6 +76,12 @@ subroutine init(this, n, h_neglect, check)
 
   ! Not reflection symmetric because average() uses the OM4-era expressions of PLM_HYBGEN
   this%claims_reflection = .false.
+  ! To reproduce PLM_HYBGEN, average() is evaluated from the edge values for all intervals, so the
+  ! average over a whole cell is the cell mean only to round-off
+  this%claims_exact_mean = .false.
+  ! To reproduce PLM_HYBGEN, average() returns f() for intervals of zero width, which, by round-off,
+  ! can be out of order with the averages over adjacent intervals
+  this%claims_monotonic_averages = .false.
 
   ! The OM4-era PLM_HYBGEN does not bound the edge values to correct round-off
   this%check_edges_bounded = .false.

@@ -9,7 +9,8 @@
 !! claims_* flags, and the consistency checks that apply through its check_* flags and
 !! check_reconstruction(). The flags are set by its init(). The reconstructions declare their
 !! properties, and the generic tests of them, with their reporting through
-!! numerical_testing_type, are here.
+!! numerical_testing_type, are here. The properties are described in the section at the end of this
+!! module, and the details of each test with its function.
 module Recon1d_properties
 
 use numerical_testing_type, only : testing
@@ -24,9 +25,12 @@ contains
 !> Runs the generic property tests that apply to all reconstructions and returns True for
 !! any fails, False otherwise
 !!
-!! Reflection, h scaling and u scaling are only tested if the reconstruction claims them. The other
-!! tests apply to all reconstructions: set_PCM_cells(), and the reconstruction's own consistency
-!! checks, check_reconstruction().
+!! Reflection, h scaling, u scaling, and the order of the averages over consecutive intervals are
+!! only tested if the reconstruction claims them. The other tests apply to all reconstructions:
+!! set_PCM_cells(), that the average over a whole cell is the cell mean (bitwise, if the exact mean
+!! is claimed, and otherwise to round-off), that the averages over adjacent intervals add up, that
+!! the averages over the pieces of a divided cell add up to the cell mean, and the reconstruction's
+!! own consistency checks, check_reconstruction().
 !!
 !! The claims are set by init(), so the reconstruction must be initialized. The state of the
 !! reconstruction is replaced, and the state of the random number generator is restored on
@@ -115,6 +119,41 @@ logical function check_properties(recon, verbose, stdout, stderr, label)
   enddo
   call test%test( fails, 'PCM in indicated cells' )
 
+  ! The tolerances of the whole cell mean, additivity and partition tests are a little larger than the
+  ! largest errors found in 50 times as many columns with the gfortran, ifx and nvfortran compilers, at
+  ! all optimization levels tested, so that any loss of accuracy is caught
+  call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+  do n = recon%min_cells(), 12
+    write(n_str,'(i0)') n
+    if (recon%claims_exact_mean) then
+      call test%test( test_whole_cell_mean(recon, n, 300, 0., stdout), &
+                      'exact whole cell mean, n='//trim(n_str) )
+    else
+      call test%test( test_whole_cell_mean(recon, n, 300, 1.5, stdout), &
+                      'whole cell mean, n='//trim(n_str) )
+    endif
+  enddo
+
+  call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+  do n = recon%min_cells(), 12
+    write(n_str,'(i0)') n
+    call test%test( test_additivity(recon, n, 300, 2.5, stdout), 'additivity, n='//trim(n_str) )
+  enddo
+
+  call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+  do n = recon%min_cells(), 12
+    write(n_str,'(i0)') n
+    call test%test( test_partition(recon, n, 100, 1.5, stdout), 'partition, n='//trim(n_str) )
+  enddo
+
+  if (recon%claims_monotonic_averages) then
+    call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+    do n = recon%min_cells(), 12
+      write(n_str,'(i0)') n
+      call test%test( test_monotonic_averages(recon, n, 300, stdout), 'monotonic averages, n='//trim(n_str) )
+    enddo
+  endif
+
   call random_seed( put=seed ) ! So that the columns do not depend on the tests above
   do n = recon%min_cells(), 12
     write(n_str,'(i0)') n
@@ -126,6 +165,170 @@ logical function check_properties(recon, verbose, stdout, stderr, label)
   check_properties = test%summarize( trim(label)//':check_properties' )
 
 end function check_properties
+
+!> Returns true if the average over the whole of any cell, average(k, 0., 1.), differs from the
+!! cell mean, u(k), by more than tol*epsilon(u) relative to the largest of |u(k)|, |f(k,0)| and
+!! |f(k,1)|, in any of niter random columns
+!!
+!! This is the defining property of a finite-volume reconstruction, and so of conservation. It
+!! is tested in every cell, including vanished cells. The edge values are included in the scale
+!! because average() may be evaluated from them, and they can be much larger than the cell mean
+!! when extrapolating. With tol=0 the average must be the cell mean bitwise.
+logical function test_whole_cell_mean(recon, n, niter, tol, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  real,           intent(in)    :: tol    !< Tolerance as a multiple of epsilon [nondim]
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: u_avg ! The average over a whole cell [A]
+  real :: u_max ! The largest magnitude of the mean and edge values of a cell [A]
+  integer :: iter, k
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_whole_cell_mean = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      u_avg = recon%average(k, 0., 1.)
+      u_max = max( abs(u(k)), abs(recon%f(k, 0.)), abs(recon%f(k, 1.)) )
+      ! This form of the comparison also fails if u_avg is a NaN
+      if (.not. (abs(u_avg - u(k)) <= ( tol * epsilon(u) ) * u_max)) then
+        test_whole_cell_mean = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0)') 'test_whole_cell_mean: iter=', iter, ' k=', k
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        write(stdout,*) ' u(k), average(k,0,1)=', u(k), u_avg
+        return
+      endif
+    enddo
+  enddo
+
+end function test_whole_cell_mean
+
+!> Returns true if, in any of niter random columns, the averages over two adjacent intervals in
+!! a cell, weighted by their widths, do not sum to the width-weighted average over their union,
+!! to within tol*epsilon(u) relative to the larger of |f(k,xa)| and |f(k,xb)|
+!!
+!! For positions 0 <= xa <= xm <= xb <= 1 in cell k this tests that
+!!   (xm-xa) average(k,xa,xm) + (xb-xm) average(k,xm,xb) = (xb-xa) average(k,xa,xb)
+!! which is needed for the integrals over sub-cells to sum to the integral over the cell, and
+!! so for conservation. It is evaluated in the equivalent form
+!!   (xm-xa) ( average(k,xa,xm) - u_ab ) + (xb-xm) ( average(k,xm,xb) - u_ab ) = 0
+!! where u_ab = average(k,xa,xb), because in floating point (xm-xa)+(xb-xm) is not exactly xb-xa,
+!! which would add round-off of the size of the values to the test's own arithmetic. The widths
+!! then multiply only the differences of averages, so the test measures the round-off of
+!! average() itself, and is exactly zero for uniform and PCM cells. The positions are random, with
+!! xa and xb each at an edge of the cell, and xm equal to xa or xb, often enough that intervals that
+!! start or end at an edge, the whole cell, and intervals of zero width are all tested.
+logical function test_additivity(recon, n, niter, tol, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  real,           intent(in)    :: tol    !< Tolerance as a multiple of epsilon [nondim]
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: r(3) ! Random numbers, 10% of which are 0 and 10% are 1 [nondim]
+  real :: xa, xm, xb ! Positions within the cell [nondim]
+  real :: u_ab  ! The average over the union, from xa to xb [A]
+  real :: resid ! The width-weighted sum of the deviations from u_ab, which should be zero [A]
+  real :: u_max ! The larger magnitude of the values at xa and xb [A]
+  integer :: iter, k
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_additivity = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      call random_number( r )
+      r(:) = min( max( 1.25 * r(:) - 0.125, 0. ), 1. ) ! Puts 10% of values at each of 0 and 1
+      xa = min( r(1), r(2) )
+      xb = max( r(1), r(2) )
+      ! This form is exactly xa or xb when r(3) is 0 or 1. The bounds correct round-off otherwise.
+      xm = max( xa, min( xb, ( 1. - r(3) ) * xa + r(3) * xb ) )
+      u_ab = recon%average(k, xa, xb)
+      resid = ( ( xm - xa ) * ( recon%average(k, xa, xm) - u_ab ) ) &
+            + ( ( xb - xm ) * ( recon%average(k, xm, xb) - u_ab ) )
+      u_max = max( abs(recon%f(k, xa)), abs(recon%f(k, xb)) )
+      ! This form of the comparison also fails if resid is a NaN
+      if (.not. (abs(resid) <= ( tol * epsilon(u) ) * u_max)) then
+        test_additivity = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0,a,3f9.6)') 'test_additivity: iter=', iter, ' k=', k, ' x=', xa, xm, xb
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        return
+      endif
+    enddo
+  enddo
+
+end function test_additivity
+
+!> Returns true if, in any of niter random columns, the averages over the pieces of a cell that is
+!! divided at random positions, weighted by their widths, do not sum to the cell mean, to within
+!! tol*epsilon(u) relative to the largest of |u(k)|, |f(k,0)| and |f(k,1)|
+!!
+!! For positions 0 = x_0 <= x_1 <= ... <= x_m = 1 in cell k this tests that
+!!   sum_i (x_i - x_{i-1}) average(k, x_{i-1}, x_i) = u(k)
+!! i.e. that dividing a cell into pieces conserves the amount in it. It is evaluated in the
+!! equivalent form
+!!   sum_i (x_i - x_{i-1}) ( average(k, x_{i-1}, x_i) - u(k) ) = 0
+!! for the reasons given for test_additivity(). Some of the pieces have zero width, both at the
+!! edges and within the cell.
+logical function test_partition(recon, n, niter, tol, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  real,           intent(in)    :: tol    !< Tolerance as a multiple of epsilon [nondim]
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  integer, parameter :: m = 20 ! Number of pieces into which each cell is divided
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: x(0:m) ! Positions of the edges of the pieces, in increasing order [nondim]
+  real :: resid ! The width-weighted sum of the deviations from u(k), which should be zero [A]
+  real :: u_max ! The largest magnitude of the mean and edge values of a cell [A]
+  integer :: iter, k, i
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_partition = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      call random_number( x )
+      x(:) = max( 0., 1.1 * x(:) - 0.1 ) ! Random widths, of which about 9% are zero
+      x(0) = 0.
+      do i = 1, m
+        x(i) = x(i-1) + x(i) ! Positions, in increasing order
+      enddo
+      x(:) = x(:) / x(m) ! So that the last position is exactly 1
+      resid = 0.
+      do i = 1, m
+        resid = resid + ( x(i) - x(i-1) ) * ( recon%average(k, x(i-1), x(i)) - u(k) )
+      enddo
+      u_max = max( abs(u(k)), abs(recon%f(k, 0.)), abs(recon%f(k, 1.)) )
+      ! This form of the comparison also fails if resid is a NaN
+      if (.not. (abs(resid) <= ( tol * epsilon(u) ) * u_max)) then
+        test_partition = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0)') 'test_partition: iter=', iter, ' k=', k
+        write(stdout,*) ' x=', x
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        return
+      endif
+    enddo
+  enddo
+
+end function test_partition
 
 !> Fills a column with random thicknesses, of which a given fraction are zero on average, and
 !! random cell means, that use the full mantissa
@@ -153,6 +356,74 @@ subroutine random_column(h, u, vanished)
   u(:) = u(:) * ( 0.5 + 0.5 * r(:) ) ! Use the full mantissa
 
 end subroutine random_column
+
+!> Returns true if, in any of niter random columns, the averages over two adjacent intervals in a cell
+!! are not in order with each other and with the values at the ends of the intervals
+!!
+!! For positions 0 <= xa <= xm <= xb <= 1 in cell k this tests that
+!!   f(k,0) <= f(k,xa) <= average(k,xa,xm) <= f(k,xm) <= average(k,xm,xb) <= f(k,xb) <= f(k,1)
+!! if f(k,0) <= f(k,1), and the reverse otherwise, so that all are equal if the edge values are equal.
+!! This holds for a reconstruction that is monotonic within each cell. Since the averages are
+!! bounded by the edge values, the averages in adjacent cells are in order wherever the edge values
+!! are. There is no allowance for round-off, so that averages over consecutive intervals never have
+!! an extremum that the reconstruction does not have. The width from xa to xb is between 1 and
+!! 2**-52, with each power of two equally likely, and, as in test_additivity(), intervals at the
+!! edges and of zero width are included. In every other column, the cell means are shifted so that
+!! one of them is zero, and others are of either sign, because it is where values are small compared
+!! with their differences that a loss of relative accuracy is most likely to put the averages out of
+!! order.
+logical function test_monotonic_averages(recon, n, niter, stdout)
+  class(Recon1d), intent(inout) :: recon  !< The reconstruction to test
+  integer,        intent(in)    :: n      !< Number of cells in the column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  real :: h(n) ! Thicknesses of the column [H]
+  real :: u(n) ! Cell means of the column [A]
+  real :: r(3) ! Random numbers [nondim]
+  real :: w    ! The width from xa to xb [nondim]
+  real :: xa, xm, xb ! Positions within the cell [nondim]
+  real :: v(7) ! The values at 0, xa, xm, xb and 1, and the averages from xa to xm and xm to xb, in
+               ! the order that they should be in [A]
+  logical :: ordered ! True if the values and averages are in the order of the edge values
+  integer :: iter, k
+
+  call recon%init(n, h_neglect=1.e-30)
+
+  test_monotonic_averages = .false.
+  do iter = 1, niter
+    call random_column(h, u, 0.05)
+    if (modulo(iter, 2) == 0) u(:) = u(:) - u(1 + modulo(iter/2, n))
+    call recon%reconstruct(h, u)
+    do k = 1, n
+      call random_number( r )
+      w = 2.**(-52. * r(3))
+      r(:) = min( max( 1.25 * r(:) - 0.125, 0. ), 1. ) ! Puts 10% of values at each of 0 and 1
+      xa = r(1) * ( 1. - w )
+      xb = min( 1., xa + w )
+      ! This form is exactly xa or xb when r(2) is 0 or 1. The bounds correct round-off otherwise.
+      xm = max( xa, min( xb, ( 1. - r(2) ) * xa + r(2) * xb ) )
+      v(:) = (/ recon%f(k, 0.), recon%f(k, xa), recon%average(k, xa, xm), recon%f(k, xm), &
+                recon%average(k, xm, xb), recon%f(k, xb), recon%f(k, 1.) /)
+      ! Any comparison is false for a NaN
+      if (v(1) <= v(7)) then
+        ordered = all( v(1:6) <= v(2:7) )
+      else
+        ordered = all( v(1:6) >= v(2:7) )
+      endif
+      if (.not. ordered) then
+        test_monotonic_averages = .true. ! Write the details of the first fail only
+        write(stdout,'(a,i0,a,i0,a,3es24.16)') 'test_monotonic_averages: iter=', iter, ' k=', k, &
+              ' x=', xa, xm, xb
+        write(stdout,'(a,7es24.16)') ' values and averages=', v
+        write(stdout,*) ' h=', h
+        write(stdout,*) ' u=', u
+        return
+      endif
+    enddo
+  enddo
+
+end function test_monotonic_averages
 
 !> Returns true if check_reconstruction() finds an inconsistency in the reconstruction of any of
 !! niter random columns
@@ -450,5 +721,111 @@ logical function test_u_scaling(this, n, niter, u_scale, stdout)
   call that%destroy()
 
 end function test_u_scaling
+
+!> \namespace recon1d_properties
+!!
+!! This section describes the properties that are tested, and why they matter. In a column of
+!! \f$ n \f$ cells, cell \f$ k \f$ has thickness \f$ h_k \f$ and cell mean \f$ \bar{u}_k \f$. The
+!! reconstruction in the cell is \f$ f_k(x) \f$, returned by f(), where \f$ x \f$ is the position
+!! scaled to run from 0 at the left edge to 1 at the right edge. Its average over
+!! \f$ a \le x \le b \f$, returned by average(), is
+!! \f[
+!!   A_k(a,b) = \frac{1}{b-a} \int_a^b f_k(x) \, dx , \qquad A_k(a,a) = f_k(a) .
+!! \f]
+!!
+!! Each property is tested with random columns, of which about 5% of the cells are vanished, with
+!! from the fewest cells the reconstruction can be used for up to 12 cells. The thicknesses and cell
+!! means use the full mantissa, because values directly from random_number() can be multiples of a
+!! fixed step, for which differences are exact and round-off would not be tested. Where a property
+!! involves positions within a cell, they are random too.
+!!
+!! A property is tested either bitwise or to a tolerance that is a multiple of epsilon, relative, unless
+!! stated otherwise, to the largest of \f$ |\bar{u}_k| \f$, \f$ |f_k(0)| \f$ and \f$ |f_k(1)| \f$, since
+!! the round-off in evaluating a reconstruction is relative to the size of the values in the cell. The
+!! tolerances are the smallest, or close to the smallest, that all of the reconstructions meet with the
+!! compilers tested, so that a loss of accuracy is noticed.
+!!
+!! \section section_recon1d_properties_claimed Properties that are tested if claimed
+!!
+!! These are claimed by default. A reconstruction that does not have one of these properties sets
+!! the flag that is named to false in its init(). All are tested bitwise.
+!! - Reflection symmetry (claims_reflection, [test_reflection()](\ref recon1d_properties::test_reflection)):
+!!   turning the column upside down turns the reconstruction upside down. If \f$ f^r \f$ is the
+!!   reconstruction of the column with \f$ h^r_k = h_{n+1-k} \f$ and
+!!   \f$ \bar{u}^r_k = \bar{u}_{n+1-k} \f$, then
+!!   \f[ f^r_k(x) = f_{n+1-k}(1-x) . \f]
+!!   A failure means that the scheme, or the order of its arithmetic, favors one direction. For
+!!   this to hold bitwise, a sum of three or more terms must be written symmetrically, e.g.
+!!   h_c + ( h_l + h_r ). It is tested at random positions, x, for which 1-x is exact.
+!! - Scaling of thickness (claims_h_scaling, [test_h_scaling()](\ref recon1d_properties::test_h_scaling)):
+!!   the reconstruction is unchanged when \f$ h_k \f$, and h_neglect, are multiplied by a power of
+!!   two. This is needed for answers not to depend on the units of thickness, which the model tests
+!!   by dimensional rescaling. A failure usually means that there is a dimensional constant in the
+!!   scheme.
+!! - Scaling of values (claims_u_scaling, [test_u_scaling()](\ref recon1d_properties::test_u_scaling)):
+!!   multiplying \f$ \bar{u}_k \f$ by a positive or negative power of two multiplies the
+!!   reconstruction by the same factor. This is needed for answers not to depend on the units of the
+!!   field, and, with a change of sign, for maxima and minima to be treated in the same way.
+!! - Monotonic averages (claims_monotonic_averages,
+!!   [test_monotonic_averages()](\ref recon1d_properties::test_monotonic_averages)): the averages over
+!!   consecutive intervals are in order with each other, and with the values at the ends of the
+!!   intervals, e.g. where \f$ f_k(0) \le f_k(1) \f$
+!!   \f[ f_k(0) \le f_k(a) \le A_k(a,m) \le f_k(m) \le A_k(m,b) \le f_k(b) \le f_k(1) \f]
+!!   for any \f$ 0 \le a \le m \le b \le 1 \f$, however narrow the intervals, including those of zero
+!!   width, for which it means that \f$ A_k(a,a) = f_k(a) \f$. This holds for reconstructions that are
+!!   monotonic within each cell. Since the averages are bounded by the edge values, averages in adjacent
+!!   cells are in order wherever the edge values are. Remapping averages over consecutive intervals, so
+!!   a failure means that round-off in average() can create an extremum that is not in the
+!!   reconstruction. There is no allowance for round-off.
+!!
+!! \section section_recon1d_properties_all Properties that are tested for all reconstructions
+!!
+!! - Whole cell mean ([test_whole_cell_mean()](\ref recon1d_properties::test_whole_cell_mean)): the
+!!   average over the whole of a cell is the cell mean,
+!!   \f[ A_k(0,1) = \bar{u}_k . \f]
+!!   This is the defining property of a finite-volume reconstruction, and is needed for remapping to
+!!   conserve. It is tested bitwise if claims_exact_mean is true, and otherwise to 1.5 epsilon.
+!! - Additivity ([test_additivity()](\ref recon1d_properties::test_additivity)): the integrals over
+!!   two adjacent intervals add up to the integral over both,
+!!   \f[ (m-a) A_k(a,m) + (b-m) A_k(m,b) = (b-a) A_k(a,b) , \f]
+!!   for \f$ 0 \le a \le m \le b \le 1 \f$, including intervals of zero width. Together with the cell
+!!   mean, this means that a cell can be divided into sub-cells without changing the amount in it. It
+!!   is tested to 2.5 epsilon relative to the larger of \f$ |f_k(a)| \f$ and \f$ |f_k(b)| \f$.
+!! - Partition ([test_partition()](\ref recon1d_properties::test_partition)): when a cell is divided
+!!   at any number of positions, \f$ 0 = x_0 \le x_1 \le \ldots \le x_m = 1 \f$, the amounts in the
+!!   pieces add up to the amount in the cell,
+!!   \f[ \sum_{i=1}^{m} (x_i - x_{i-1}) A_k(x_{i-1},x_i) = \bar{u}_k . \f]
+!!   This is conservation, as far as it depends on the reconstruction: remapping divides each source
+!!   cell in this way. In exact arithmetic it follows from the cell mean and additivity, which are
+!!   the cases of one and two pieces, so this tests that they still hold together, in floating
+!!   point, when there are many pieces. It is tested with 20 pieces, some of zero width, to 1.5 epsilon.
+!! - PCM cells ([test_PCM_cells()](\ref recon1d_properties::test_pcm_cells)): after set_PCM_cells(),
+!!   \f$ f_k(x) = A_k(a,b) = \bar{u}_k \f$ and \f$ df_k/dx = 0 \f$ bitwise in the indicated cells, and
+!!   the other cells are unchanged.
+!! - Consistency ([test_consistency()](\ref recon1d_properties::test_consistency)): the
+!!   check_reconstruction() of the class finds no fault, e.g. that the edge values are bounded by the
+!!   neighboring cell means. Which checks apply is declared by the check_* flags, described in
+!!   \ref recon1d_type.
+!!
+!! The claims of exact means and monotonic averages are together a statement that average() is
+!! evaluated so that round-off does not affect these properties. They are not both made by the
+!! classes that reproduce the OM4-era schemes, other than PCM, because those have to use the OM4-era
+!! expressions, which are less accurate.
+!!
+!! \section section_recon1d_properties_remapping Properties that are tested by remapping
+!!
+!! The following involve the source and target grids, and so are tested in
+!! [remapping_unit_tests()](\ref mom_remapping::remapping_unit_tests) rather than here, for each
+!! scheme for which they are expected to hold:
+!! - Uniform fields ([test_preserve_uniform()](\ref mom_remapping::test_preserve_uniform)): a uniform
+!!   field remapped between random grids has exactly the same uniform value;
+!! - Unchanged grid ([test_unchanged_grid()](\ref mom_remapping::test_unchanged_grid)): remapping to
+!!   the same grid returns the original values, to round-off;
+!! - Reflection ([test_reflection()](\ref mom_remapping::test_reflection)): remapping a reflected
+!!   column between reflected grids gives the reflected values, bitwise.
+!!
+!! None of these properties is a test of the accuracy of a scheme: a reconstruction with a wrong
+!! coefficient in its estimate of the slope or edge values can have all of them. That is tested only
+!! by the comparison with known solutions in the unit_tests() of each class.
 
 end module Recon1d_properties

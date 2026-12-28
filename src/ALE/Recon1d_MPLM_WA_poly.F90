@@ -90,6 +90,12 @@ subroutine init(this, n, h_neglect, check)
 
   ! Not reflection symmetric because this scheme reproduces the OM4-era PLM
   this%claims_reflection = .false.
+  ! To reproduce PLM, average() is evaluated from the edge values for all intervals, so the
+  ! average over a whole cell is the cell mean only to round-off
+  this%claims_exact_mean = .false.
+  ! To reproduce PLM, average() returns f() for intervals of zero width, which, by round-off, can be
+  ! out of order with the averages over adjacent intervals
+  this%claims_monotonic_averages = .false.
 
   this%is_initialized = .true.
 

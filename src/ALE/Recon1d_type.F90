@@ -40,6 +40,11 @@ type, abstract :: Recon1d
                                        !! thicknesses, and h_neglect, are scaled
   logical :: claims_u_scaling = .true. !< True if the reconstruction scales with the cell means,
                                        !! including a change of sign
+  logical :: claims_monotonic_averages = .true. !< True if the averages over consecutive intervals in a
+                                       !! cell are in the order of the values, f(), at the
+                                       !! ends of the intervals, exactly, however small they are
+  logical :: claims_exact_mean = .true. !< True if the average over the whole of a cell is the
+                                        !! cell mean bitwise
 contains
 
   ! The following functions/subroutines are deferred and must be provided specifically by each scheme

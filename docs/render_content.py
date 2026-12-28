@@ -307,6 +307,12 @@ def render_guides(rst_dir, warning_stream, html_dir=None, *, api_reader=None):
                 title = target.rsplit('::', 1)[-1] if short else target
             else:
                 destination = targets.get(nodes.fully_normalize_name(target))
+                if destination is None and '::' in target:
+                    # A qualified Fortran name, as in Doxygen's \ref module::procedure,
+                    # links to its API entry and is displayed by its unqualified name.
+                    urls = api_targets.get(api_key(target), set())
+                    if len(urls) == 1:
+                        destination = (next(iter(urls)), target.rsplit('::', 1)[-1])
                 if destination is None:
                     raise ValueError(f'{name}:{node.line}: Unknown manual reference {target}')
                 url, title = destination

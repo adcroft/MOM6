@@ -85,6 +85,13 @@ subroutine init(this, n, h_neglect, check)
   ! Not reflection symmetric because, to reproduce PPM_HYBGEN, f() at x=1/2, and average()
   ! over intervals centered on x=1/2, use the form based on the right edge value
   this%claims_reflection = .false.
+  ! To reproduce PPM_HYBGEN, average() is evaluated from the edge values for all intervals, so the
+  ! average over a whole cell is the cell mean only to round-off
+  this%claims_exact_mean = .false.
+  ! To reproduce PPM_HYBGEN, average() is evaluated from the edge values for all intervals, so the
+  ! averages over consecutive intervals can be out of order by round-off, which is found with the
+  ! extrapolation of EPPM_hybgen_v1, which extends this class
+  this%claims_monotonic_averages = .false.
 
 end subroutine init
 

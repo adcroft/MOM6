@@ -103,14 +103,14 @@ subroutine reconstruct(this, h, u)
     u_r = u(k+1)
 
     ! Side differences
-    sigma_r = u_r - u_c
-    sigma_l = u_c - u_l
+    sigma_r = ( u_r - u_c )
+    sigma_l = ( u_c - u_l )
 
     ! This is the second order slope given by equation 1.7 of
     ! Piecewise Parabolic Method, Colella and Woodward (1984),
     ! http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
-    sigma_c = 0.5 * ( u_r - u_l )
+    sigma_c = ( 0.5 * ( u_r - u_l ) )
 
     ! Limit slope so that reconstructions are bounded by neighbors
     u_min = min( u_l, u_c, u_r )
@@ -127,13 +127,13 @@ subroutine reconstruct(this, h, u)
     ! Left edge
     u_min = min( u_c, u_l )
     u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
+    u_l = ( u_c - ( 0.5 * slp ) )
     this%ul(k) = max( min( u_l, u_max), u_min )
 
     ! Right edge
     u_min = min( u_c, u_r )
     u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
+    u_r = ( u_c + ( 0.5 * slp ) )
     this%ur(k) = max( min( u_r, u_max), u_min )
   enddo
 
@@ -144,7 +144,7 @@ subroutine reconstruct(this, h, u)
   ! Average edge values
   u_e(1) = this%ul(1)
   do K = 2, n
-    u_e(K) = 0.5 * ( this%ur(k-1) + this%ul(k) )
+    u_e(K) = ( 0.5 * ( this%ur(k-1) + this%ul(k) ) )
   enddo
   u_e(n+1) = this%ur(n)
 
@@ -155,11 +155,11 @@ subroutine reconstruct(this, h, u)
     u_r = u_e(k+1)
 
     ! Side differences
-    sigma_r = u_r - u_c
-    sigma_l = u_c - u_l
+    sigma_r = ( u_r - u_c )
+    sigma_l = ( u_c - u_l )
 
     ! The initial estimate of the slope is the limited slope from the first pass
-    sigma_c = this%ur(k) - this%ul(k)
+    sigma_c = ( this%ur(k) - this%ul(k) )
 
     ! Limit slope so that reconstructions are bounded by the averaged edge values
     u_min = min( u_l, u_c, u_r )
@@ -176,13 +176,13 @@ subroutine reconstruct(this, h, u)
     ! Left edge
     u_min = min( u_c, u_l )
     u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
+    u_l = ( u_c - ( 0.5 * slp ) )
     this%ul(k) = max( min( u_l, u_max), u_min )
 
     ! Right edge
     u_min = min( u_c, u_r )
     u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
+    u_r = ( u_c + ( 0.5 * slp ) )
     this%ur(k) = max( min( u_r, u_max), u_min )
   enddo
 

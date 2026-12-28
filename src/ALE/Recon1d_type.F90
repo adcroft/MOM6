@@ -283,8 +283,9 @@ end function x
 !! indices isrc_start, isrc_end, isub_src provide this mapping, and are
 !! calculated in MOM_remapping
 !!
-!! This follows mom_remapping::remap_src_to_sub_grid(). The reconstructions that reproduce the
-!! OM4-era schemes call remap_to_sub_grid_legacy() instead.
+!! This is the algorithm of mom_remapping::remap_src_to_sub_grid(), with each sum parenthesized so
+!! that, with -fprotect-parens, optimizations do not change the order in which it is evaluated. The
+!! reconstructions that reproduce the OM4-era schemes call remap_to_sub_grid_legacy() instead.
 subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
                                    isrc_start, isrc_end, isrc_max, isub_src, &
                                    u_sub, uh_sub, u02_err)
@@ -309,7 +310,8 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   real :: dh_max ! Used to record which sub-cell is the largest contribution of a source cell [H]
   real :: xa, xb ! Non-dimensional position within a source cell (0..1) [nondim]
   real :: dh ! The width of the sub-cell [H]
-  real :: duh ! The total amount of accumulated stuff (u*h) [A H]
+  real :: duh(this%n) ! The amount in all but the thickest sub-cell of each source cell [A H]
+  real :: uh0(this%n) ! The amount in each source cell, u0*h0 [A H]
   real :: dh0_eff ! Running sum of source cell thickness [H]
   integer :: i0_last_thick_cell, n0
 
@@ -343,7 +345,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
     ! Evaluate average and integral for sub-cell i_sub.
     ! Integral is over distance dh but expressed in terms of non-dimensional
     ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-    dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+    dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
     if (h0(i0)>0.) then
       ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
       xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
@@ -373,7 +375,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! Evaluate average and integral for sub-cell i_sub.
   ! Integral is over distance dh but expressed in terms of non-dimensional
   ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-  dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+  dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
   if (h0(i0)>0.) then
     ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
     xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
@@ -388,19 +390,24 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! Loop over each source cell substituting the integral/average for the thickest sub-cell (within
   ! the source cell) with the residual of the source cell integral minus the other sub-cell integrals
   ! aka a genius algorithm for accurate conservation when remapping from Robert Hallberg (\@Hallberg-NOAA).
-  ! Uses: i0_last_thick_cell, isrc_max, h_sub, isrc_start, isrc_end, uh_sub, u0, h0
+  ! Uses: i0_last_thick_cell, isrc_max, h_sub, isrc_end, isub_src, uh_sub, u0, h0
   ! Updates: uh_sub
+  ! The products and sums are calculated in separate loops, and the sums are made in a single pass over
+  ! all sub-cells, so that optimizations do not change the answers.
+  do i0 = 1, n0
+    uh0(i0) = u0(i0) * h0(i0)
+    duh(i0) = 0.
+  enddo
+  do i_sub = 1, n0+n1+1
+    i0 = isub_src(i_sub)
+    if (i_sub /= isrc_max(i0) .and. i_sub <= isrc_end(i0)) duh(i0) = ( duh(i0) + uh_sub(i_sub) )
+  enddo
   do i0 = 1, i0_last_thick_cell
     i_max = isrc_max(i0)
     dh_max = h_sub(i_max)
     if (dh_max > 0.) then
-      ! duh will be the sum of sub-cell integrals within the source cell except for the thickest sub-cell.
-      duh = 0.
-      do i_sub = isrc_start(i0), isrc_end(i0)
-        if (i_sub /= i_max) duh = duh + uh_sub(i_sub)
-      enddo
-      uh_sub(i_max) = u0(i0)*h0(i0) - duh
-      u02_err = u02_err + max( abs(uh_sub(i_max)), abs(u0(i0)*h0(i0)), abs(duh) )
+      uh_sub(i_max) = uh0(i0) - duh(i0)
+      u02_err = ( u02_err + max( abs(uh_sub(i_max)), abs(uh0(i0)), abs(duh(i0)) ) )
     endif
   enddo
 

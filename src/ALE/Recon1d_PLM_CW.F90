@@ -159,13 +159,13 @@ subroutine reconstruct(this, h, u)
     ! Left edge
     u_min = min( u_c, u_l )
     u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
+    u_l = ( u_c - ( 0.5 * slp ) )
     this%ul(k) = max( min( u_l, u_max), u_min )
 
     ! Right edge
     u_min = min( u_c, u_r )
     u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
+    u_r = ( u_c + ( 0.5 * slp ) )
     this%ur(k) = max( min( u_r, u_max), u_min )
   enddo
 

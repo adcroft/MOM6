@@ -27,7 +27,7 @@ use Recon1d_factory, only : Recon1d, new_recon1d
 use Recon1d_factory, only : recon1d_follows_om4_options, recon1d_uses_boundary_extrapolation
 use Recon1d_factory, only : PCM, PLM_CW, PLM_hybgen, PLM_hybgen_poly, PLM_CWK, MPLM_CWK, EMPLM_CWK
 use Recon1d_factory, only : MPLM_WA, EMPLM_WA, MPLM_WA_poly, EMPLM_WA_poly, PLM_WLS
-use Recon1d_factory, only : PPM_CW, PPM_hybgen, PPM_hybgen_v1, PPM_CWK, EPPM_CWK, PPM_H4_2019, PPM_H4_2018
+use Recon1d_factory, only : PPM_CW, PPM_hybgen, PPM_hybgen_v1, PPM_CWK, EPPM_CWK, PPM_H4, PPM_H4_2019, PPM_H4_2018
 use Recon1d_factory, only : EPPM_H4_2019, EPPM_H4_2018, EPPM_hybgen_v1, EPLM_hybgen_poly
 use Recon1d_properties, only : check_properties
 
@@ -1701,7 +1701,7 @@ subroutine setReconstructionType(string,CS)
       degree = 4
     case ("C_PCM", "C_PLM_CW", "C_PLM_HYBGEN", "C_PLM_HYBGEN_POLY", "C_MPLM_WA", "C_EMPLM_WA", &
           "C_MPLM_WA_POLY", "C_EMPLM_WA_POLY", "C_PLM_CWK", "C_MPLM_CWK", "C_EMPLM_CWK", "C_PPM_CW", &
-          "C_PPM_HYBGEN", "C_PPM_HYBGEN_V1", "C_PPM_CWK", "C_EPPM_CWK", "C_PPM_H4_2019", &
+          "C_PPM_HYBGEN", "C_PPM_HYBGEN_V1", "C_PPM_CWK", "C_EPPM_CWK", "C_PPM_H4", "C_PPM_H4_2019", &
           "C_PPM_H4_2018", "C_EPPM_H4_2019", "C_EPPM_H4_2018", "C_PLM_WLS")
       ! The reconstruction itself is created by new_recon1d(), which also needs the number of cells
       CS%remapping_scheme = REMAPPING_VIA_CLASS
@@ -2114,6 +2114,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   type(PLM_CWK) :: PLM_CWK_instance
   type(MPLM_CWK) :: MPLM_CWK_instance
   type(EMPLM_CWK) :: EMPLM_CWK_instance
+  type(PPM_H4) :: PPM_H4_instance
   type(PPM_H4_2019) :: PPM_H4_2019_instance
   type(PPM_H4_2018) :: PPM_H4_2018_instance
   type(EPPM_H4_2019) :: EPPM_H4_2019_instance
@@ -2753,6 +2754,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   call test%test( PLM_CWK_instance%unit_tests(verbose, test%stdout, test%stderr), 'PLM_CWK unit test')
   call test%test( MPLM_CWK_instance%unit_tests(verbose, test%stdout, test%stderr), 'MPLM_CWK unit test')
   call test%test( EMPLM_CWK_instance%unit_tests(verbose, test%stdout, test%stderr), 'EMPLM_CWK unit test')
+  call test%test( PPM_H4_instance%unit_tests(verbose, test%stdout, test%stderr), 'PPM_H4 unit test')
   call test%test( PPM_H4_2019_instance%unit_tests(verbose, test%stdout, test%stderr), 'PPM_H4_2019 unit test')
   call test%test( PPM_H4_2018_instance%unit_tests(verbose, test%stdout, test%stderr), 'PPM_H4_2018 unit test')
   call test%test( EPPM_H4_2019_instance%unit_tests(verbose, test%stdout, test%stderr), 'EPPM_H4_2019 unit test')
@@ -2790,6 +2792,8 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
                    'MPLM_CWK properties')
   call test%test( check_properties(EMPLM_CWK_instance, verbose, test%stdout, test%stderr, 'EMPLM_CWK'), &
                    'EMPLM_CWK properties')
+  call test%test( check_properties(PPM_H4_instance, verbose, test%stdout, test%stderr, 'PPM_H4'), &
+                   'PPM_H4 properties')
   call test%test( check_properties(PPM_H4_2019_instance, verbose, test%stdout, test%stderr, 'PPM_H4_2019'), &
                    'PPM_H4_2019 properties')
   call test%test( check_properties(PPM_H4_2018_instance, verbose, test%stdout, test%stderr, 'PPM_H4_2018'), &
@@ -2844,6 +2848,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   call test_preserve_uniform(test, 'C_PLM_CWK', n0, ntests, h_neglect)
   call test_preserve_uniform(test, 'C_MPLM_CWK', n0, ntests, h_neglect)
   call test_preserve_uniform(test, 'C_EMPLM_CWK', n0, ntests, h_neglect)
+  call test_preserve_uniform(test, 'C_PPM_H4', n0, ntests, h_neglect)
   call test_preserve_uniform(test, 'C_PPM_H4_2019', n0, ntests, h_neglect)
   call test_preserve_uniform(test, 'C_PPM_H4_2018', n0, ntests, h_neglect)
   call test_preserve_uniform(test, 'C_PPM_HYBGEN', n0, ntests, h_neglect)
@@ -2864,6 +2869,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
   call test_unchanged_grid(test, 'C_PPM_HYBGEN_V1', n0, ntests, h_neglect)
   call test_unchanged_grid(test, 'C_PPM_CW', n0, ntests, h_neglect)
   call test_unchanged_grid(test, 'C_PPM_CWK', n0, ntests, h_neglect)
+  call test_unchanged_grid(test, 'C_PPM_H4', n0, ntests, h_neglect)
   call test_unchanged_grid(test, 'C_EPPM_CWK', n0, ntests, h_neglect)
   call test_unchanged_grid(test, 'C_PLM_WLS', n0, ntests, h_neglect)
 
@@ -2883,6 +2889,7 @@ logical function remapping_unit_tests(verbose, num_comp_samp)
 ! call test_reflection(test, 'C_PPM_HYBGEN_V1', n0, ntests, h_neglect) ! Fails with FMA: reproduces PPM_HYBGEN
   call test_reflection(test, 'C_PPM_CWK', n0, ntests, h_neglect)
   call test_reflection(test, 'C_EPPM_CWK', n0, ntests, h_neglect)
+  call test_reflection(test, 'C_PPM_H4', n0, ntests, h_neglect)
 ! call test_reflection(test, 'C_PPM_H4_2019', n0, ntests, h_neglect) ! Fails with FMA: reproduces PPM_H4
 ! call test_reflection(test, 'C_EPPM_H4_2019', n0, ntests, h_neglect) ! Fails by design: reproduces PPM_H4 extrapolation
 ! call test_reflection(test, 'C_PPM_H4_2018', n0, ntests, h_neglect) ! Fails by design: reproduces 2018 PPM_H4

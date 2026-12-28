@@ -28,6 +28,7 @@ use Recon1d_PPM_hybgen, only : PPM_hybgen
 use Recon1d_PPM_hybgen_v1, only : PPM_hybgen_v1
 use Recon1d_PPM_CWK, only : PPM_CWK
 use Recon1d_EPPM_CWK, only : EPPM_CWK
+use Recon1d_PPM_H4, only : PPM_H4
 use Recon1d_PPM_H4_2019, only : PPM_H4_2019
 use Recon1d_PPM_H4_2018, only : PPM_H4_2018
 use Recon1d_EPPM_H4_2019, only : EPPM_H4_2019
@@ -41,7 +42,7 @@ public new_recon1d, recon1d_follows_om4_options, recon1d_uses_boundary_extrapola
 public Recon1d
 public PCM, PLM_CW, PLM_hybgen, PLM_hybgen_poly, EPLM_hybgen_poly, PLM_CWK, MPLM_CWK, EMPLM_CWK
 public MPLM_WA, EMPLM_WA, MPLM_WA_poly, EMPLM_WA_poly, PLM_WLS
-public PPM_CW, PPM_hybgen, PPM_hybgen_v1, PPM_CWK, EPPM_CWK, PPM_H4_2019, PPM_H4_2018
+public PPM_CW, PPM_hybgen, PPM_hybgen_v1, PPM_CWK, EPPM_CWK, PPM_H4, PPM_H4_2019, PPM_H4_2018
 public EPPM_H4_2019, EPPM_H4_2018, EPPM_hybgen_v1
 
 contains
@@ -144,6 +145,8 @@ subroutine new_recon1d(recon, scheme, n, h_neglect, h_neglect_edge, boundary_ext
       allocate( PPM_CWK :: recon )
     case ("C_EPPM_CWK")
       allocate( EPPM_CWK :: recon )
+    case ("C_PPM_H4")
+      allocate( PPM_H4 :: recon )
     case ("C_PPM_H4_2019")
       if (n <= 3 .and. extrap) then ! As for PPM_H4 with extrapolation in build_reconstructions_1d()
         allocate( EMPLM_WA_poly :: recon )

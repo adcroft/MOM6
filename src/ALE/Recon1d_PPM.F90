@@ -85,86 +85,173 @@ subroutine PPM_init(this, n, h_neglect, check)
 end subroutine PPM_init
 
 !> Value of PPM reconstruction at a point in cell k [A]
+!!
+!! The values at x = 0 and x = 1 are the edge values bitwise, the values are monotonic, if the
+!! reconstruction is monotonic within the cell, and reflection symmetric, and the value is the same
+!! bitwise as the average() over an interval of zero width. This is only valid for 0 <= x <= 1.
+!! Outside of the cell the value is not bounded to the edge values, and need not follow the parabola.
 real function f(this, k, x)
   class(PPM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
   real,       intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: a6 ! Colella and Woodward curvature parameter [A]
-  real :: u_a, u_b ! Two estimates of f [A]
-  real :: lmx ! 1 - x [nondim]
-  real :: wb ! Weight based on x [nondim]
+  real :: d_L        ! The change from the left edge value to the cell mean, u - ul [A]
+  real :: d_R        ! The change from the cell mean to the right edge value, ur - u [A]
+  real :: sgn        ! The sign of ur - ul, 1 or -1 [nondim]
+  real :: s_L, s_R   ! Half the slopes, df/dx, at the left and right edges [A]
+  real :: t_L, t_R   ! One third of s_L and s_R [A]
+  real :: y          ! Distance from the right edge [nondim]
+  real :: q          ! A squared position [nondim]
+  real :: X3, Y3     ! Three times x**2 and y**2 (0 to 3) [nondim]
+  real :: p_L, p_R   ! The contributions of the slopes at the left and right edges [A]
+  real :: r_a        ! The rise from the left edge value to the value at x [A]
+  real :: r_b        ! The rise from the value at x to the right edge value [A]
+  real :: r0_a, r0_b ! The values of r_a and r_b for the average over the whole cell [A]
+  real :: w_L, w_R, w_C ! Weights that select one of the three expressions, each 0 or 1 [nondim]
+  real, parameter :: I3 = 1. / 3. ! One third [nondim]
 
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
-  lmx = 1.0 - xc
+  ! These are the expressions of average() with xa = xb = x, where they are explained
+  d_L = ( this%u_mean(k) - this%ul(k) )
+  d_R = ( this%ur(k) - this%u_mean(k) )
+  s_L = ( d_L + ( d_L - d_R ) )
+  s_R = ( d_R + ( d_R - d_L ) )
+  sgn = sign( 1., ( d_R + d_L ) )
+  s_L = sgn * max( 0., sgn * s_L )
+  s_R = sgn * max( 0., sgn * s_R )
+  t_L = ( I3 * s_L )
+  t_R = ( I3 * s_R )
 
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + xc * ( du + a6 * lmx )
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + lmx * ( - du + a6 * xc )
+  q = ( x * x )
+  X3 = ( ( q + q ) + q )
+  y = ( 1. - x )
+  q = ( y * y )
+  Y3 = ( ( q + q ) + q )
 
-  ! Since u_a and u_b are both side-bounded, using weights=0 or 1 will preserve uniformity.
-  ! The weight is 0 for x<1/2, 1 for x>1/2, and 1/2 at x=1/2 so that f is reflection symmetric.
-  wb = 0.5 + 0.25 * ( sign(1., xc - 0.5) - sign(1., 0.5 - xc) )
-  f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
+  p_L = ( t_L * ( 3. - Y3 ) )
+  p_R = ( t_R * X3 )
+  r_a = ( p_L + p_R )
+  p_L = ( t_L * Y3 )
+  p_R = ( t_R * ( 3. - X3 ) )
+  r_b = ( p_R + p_L )
+  r0_a = ( ( 2. * t_L ) + t_R )
+  r0_b = ( ( 2. * t_R ) + t_L )
+
+  w_L = ( 0.5 - sign(0.5, abs(r_a) - min( abs(r0_a), abs(d_L) )) )
+  w_R = ( 0.5 - sign(0.5, abs(r_b) - min( abs(r0_b), abs(d_R) )) )
+  w_C = ( w_L * w_R ) ! 1 if both are 1, when neither is used
+  w_L = ( w_L - w_C )
+  w_R = ( w_R - w_C )
+  w_C = ( 1. - ( w_L + w_R ) )
+  f = ( ( ( w_L * ( this%ul(k) + r_a ) ) + ( w_R * ( this%ur(k) - r_b ) ) ) + ( w_C * this%u_mean(k) ) )
 
 end function f
 
 !> Derivative of PPM reconstruction at a point in cell k [A]
+!!
+!! This is only valid for 0 <= x <= 1.
 real function dfdx(this, k, x)
   class(PPM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
   real,       intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
   real :: a6 ! Colella and Woodward curvature parameter [A]
+  real :: p6 ! The curvature contribution to the derivative [A]
 
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
+  du = ( this%ur(k) - this%ul(k) )
+  a6 = ( 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) ) )
 
-  dfdx = du + a6 * ( 1.0 - 2.0 * xc )
+  ! The product, p6, is in a separate statement from the sum so that it is not contracted into a
+  ! fused multiply-add, which some compilers do despite parentheses
+  p6 = ( a6 * ( 1.0 - ( 2.0 * x ) ) )
+  dfdx = ( du + p6 )
 
 end function dfdx
 
 !> Average between xa and xb for cell k of a 1D PPM reconstruction [A]
+!!
+!! The following hold bitwise, without any allowance for round-off, if the reconstruction is
+!! monotonic within the cell. The averages over consecutive intervals, including intervals of zero
+!! width, are in the order of the edge values, and of the values, f(), at the ends of the intervals. The
+!! average over an interval of zero width is f(). The average over the whole cell is the cell mean,
+!! and the averages are reflection symmetric.
 real function average(this, k, xa, xb)
   class(PPM), intent(in) :: this !< This reconstruction
   integer,    intent(in) :: k    !< Cell number
   real,       intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
   real,       intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xapxb                      ! A sum of fractional positions [nondim]
-  real :: mx, Ya, Yb, my             ! Various fractional positions [nondim]
-  real :: u_a, u_b                   ! Values at xa and xb [A]
-  real :: xa2pxb2,  xa2b2ab, Ya2b2ab ! Sums of squared fractional positions [nondim]
-  real :: a_L, a_R, u_c, a_c         ! Values of the polynomial at various locations [A]
-  real :: u_L, u_R                   ! Averages expressed from the left and right edges [A]
-  real :: w_R                        ! Weight of u_R [nondim]
+  real :: d_L        ! The change from the left edge value to the cell mean, u - ul [A]
+  real :: d_R        ! The change from the cell mean to the right edge value, ur - u [A]
+  real :: sgn        ! The sign of ur - ul, 1 or -1 [nondim]
+  real :: s_L, s_R   ! Half the slopes, df/dx, at the left and right edges [A]
+  real :: t_L, t_R   ! One third of s_L and s_R [A]
+  real :: ya, yb     ! Distances of xa and xb from the right edge [nondim]
+  real :: q_a, q_b, q_ab ! Products of positions [nondim]
+  real :: X3, Y3     ! Three times the averages of x**2 and (1-x)**2 over the interval (0 to 3) [nondim]
+  real :: p_L, p_R   ! The contributions of the slopes at the left and right edges [A]
+  real :: r_a        ! The rise from the left edge value to the average [A]
+  real :: r_b        ! The rise from the average to the right edge value [A]
+  real :: r0_a, r0_b ! The values of r_a and r_b for the average over the whole cell [A]
+  real :: w_L, w_R, w_C ! Weights that select one of the three expressions, each 0 or 1 [nondim]
+  real, parameter :: I3 = 1. / 3. ! One third [nondim]
 
-  mx = 0.5 * ( xa + xb )
-  a_L = this%ul(k)
-  a_R = this%ur(k)
-  u_c = this%u_mean(k)
-  a_c = 0.5 * ( ( u_c - a_L ) + ( u_c - a_R ) ) ! a_6 / 6
-  ! Both forms are evaluated and weighted 1 and 0, or 1/2 and 1/2 for intervals centered on
-  ! x=1/2, so that the average is reflection symmetric
-  ! This integration of the PPM reconstruction is expressed in distances from the left edge
-  xa2b2ab = (xa * xa + xb * xb) + xa * xb
-  u_L = a_L + ( ( a_R - a_L ) * mx &
-              + a_c * ( 3. * ( xb + xa ) - 2. * xa2b2ab ) )
-  ! This integration of the PPM reconstruction is expressed in distances from the right edge
-  Ya = 1. - xa
-  Yb = 1. - xb
-  my = 0.5 * ( Ya + Yb )
-  Ya2b2ab = (Ya * Ya + Yb * Yb) + Ya * Yb
-  u_R = a_R + ( ( a_L - a_R ) * my &
-              + a_c * ( 3. * ( Yb + Ya ) - 2. * Ya2b2ab ) )
-  ! The weight of u_R is 0 for mx<1/2, 1 for mx>1/2, and 1/2 at mx=1/2
-  w_R = 0.5 + 0.25 * ( sign(1., mx - 0.5) - sign(1., 0.5 - mx) )
-  average = ( 1. - w_R ) * u_L + w_R * u_R
+  ! In terms of half the slopes at the edges, s_L = 2 d_L - d_R and s_R = 2 d_R - d_L, and with
+  ! y = 1 - x, the parabola is
+  !   u(x) = ul + ( s_L (1 - y^2) + s_R x^2 ) = ur - ( s_R (1 - x^2) + s_L y^2 )
+  ! In a monotonic cell s_L and s_R both have the sign of ur - ul, so neither term opposes the
+  ! other, unlike the slope and curvature terms of the usual form. The averages are found by
+  ! replacing x^2 and y^2 by their averages over the interval, X3/3 and Y3/3, and the factor of 1/3 is
+  ! applied to the slopes.
+  !
+  ! Every operation on the positions is then monotonic, and rounding does not change the order of the
+  ! results of a monotonic operation, so ul + r_a are ordered exactly, and are not outside of ul, as
+  ! are ur - r_b and ur.
+  !
+  ! The inexact products are in separate statements from the sums so that they are not contracted
+  ! into fused multiply-adds, which some compilers do despite parentheses.
+  d_L = ( this%u_mean(k) - this%ul(k) )
+  d_R = ( this%ur(k) - this%u_mean(k) )
+  s_L = ( d_L + ( d_L - d_R ) )
+  s_R = ( d_R + ( d_R - d_L ) )
+  ! A slope that is zero in exact arithmetic can have the wrong sign by round-off
+  sgn = sign( 1., ( d_R + d_L ) )
+  s_L = sgn * max( 0., sgn * s_L )
+  s_R = sgn * max( 0., sgn * s_R )
+  t_L = ( I3 * s_L )
+  t_R = ( I3 * s_R )
+
+  q_a = ( xa * xa )
+  q_b = ( xb * xb )
+  q_ab = ( xa * xb )
+  X3 = ( ( q_a + q_b ) + q_ab )
+  ya = ( 1. - xa )
+  yb = ( 1. - xb )
+  q_a = ( ya * ya )
+  q_b = ( yb * yb )
+  q_ab = ( ya * yb )
+  Y3 = ( ( q_a + q_b ) + q_ab )
+
+  p_L = ( t_L * ( 3. - Y3 ) )
+  p_R = ( t_R * X3 )
+  r_a = ( p_L + p_R )
+  p_L = ( t_L * Y3 )
+  p_R = ( t_R * ( 3. - X3 ) )
+  r_b = ( p_R + p_L )
+  r0_a = ( ( 2. * t_L ) + t_R ) ! For the whole cell X3 = Y3 = 1
+  r0_b = ( ( 2. * t_R ) + t_L )
+
+  ! The average is ul + r_a where the rise from the left edge is less than for the whole cell,
+  ! ur - r_b where the rise to the right edge is less than for the whole cell, and the cell mean
+  ! where neither is, which includes the whole cell. In exact arithmetic one and only one of these is
+  ! true, and r0_a = d_L and r0_b = d_R. With round-off, a magnitude of r_a that is less than that of
+  ! d_L is also less than that of u - ul before it was rounded, so ul + r_a does not pass the cell
+  ! mean, and neither does ur - r_b, so the averages found by the different expressions are also
+  ! ordered exactly. The weights are each 0 or 1, so the products and sums with them are exact.
+  w_L = ( 0.5 - sign(0.5, abs(r_a) - min( abs(r0_a), abs(d_L) )) )
+  w_R = ( 0.5 - sign(0.5, abs(r_b) - min( abs(r0_b), abs(d_R) )) )
+  w_C = ( w_L * w_R ) ! 1 if both are 1, when neither is used
+  w_L = ( w_L - w_C )
+  w_R = ( w_R - w_C )
+  w_C = ( 1. - ( w_L + w_R ) )
+  average = ( ( ( w_L * ( this%ul(k) + r_a ) ) + ( w_R * ( this%ur(k) - r_b ) ) ) + ( w_C * this%u_mean(k) ) )
 
 end function average
 

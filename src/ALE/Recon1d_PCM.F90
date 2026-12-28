@@ -189,6 +189,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   integer,    intent(in)    :: stderr  !< I/O channel for stderr
   ! Local variables
   real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
+  real :: u3(3), ul3(3), ur3(3) ! Cell means and edge values of a polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -235,6 +236,13 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%average(k, 0.5, 0.75)
   enddo
   call test%real_arr(3, um, (/1.,3.,5./), 'Return interval average')
+
+  ! polynomial_column() is used by the unit tests of other classes. This tests it for
+  ! f(z) = 1 - 2 z + 3 z^2 + 4 z^3 with cell edges at z = -1, 1, 1 and 3.
+  call this%polynomial_column( (/2.,0.,2./), -1., (/1.,-2.,3.,4./), u3, ul3, ur3 )
+  call test%real_arr(3, u3, (/2.,6.,50./), 'Cell means of polynomial')
+  call test%real_arr(3, ul3, (/2.,6.,6./), 'Left edge values of polynomial')
+  call test%real_arr(3, ur3, (/6.,6.,130./), 'Right edge values of polynomial')
 
   unit_tests = test%summarize('PCM:unit_tests')
 

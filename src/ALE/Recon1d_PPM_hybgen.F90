@@ -83,7 +83,9 @@ logical function unit_tests(this, verbose, stdout, stderr)
   integer,           intent(in)    :: stdout  !< I/O channel for stdout
   integer,           intent(in)    :: stderr  !< I/O channel for stderr
   ! Local variables
-  real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
+  real, allocatable :: um(:) ! test values [A]
+  real :: h7(7), u7(7) ! Thicknesses [H] and cell means [A] of a polynomial on a non-uniform grid
+  real :: ul7(7), ur7(7) ! Edge values of the polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -95,7 +97,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   call this%init(5)
   call test%test( this%n /= 5, 'Setting number of levels')
-  allocate( um(5), ul(5), ur(5) )
+  allocate( um(5) )
 
   ! Straight line, f(x) = (3x-1)/2 , or  f(K) = 3*K - 1/2
   call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,4.,7.,10.,13./) )
@@ -109,26 +111,6 @@ logical function unit_tests(this, verbose, stdout, stderr)
   enddo
   call test%real_arr(5, um, (/1.,4.375,7.375,10.375,13./), 'Return interval average')
 
-  if (verbose) write(stdout,'(a)') 'PPM_hybgen:unit_tests testing with parabola'
-
-  ! x = 2 i   i=0 at origin
-  ! f(x) = 3/4 x^2    = 3 i^2
-  ! f[i] = 3/4 ( 2 i - 1 )^2 on centers
-  ! f[I] = 3/4 ( 2 I )^2 on edges
-  ! f[i] = 1/8 [ x^3 ] for means
-  ! edges:        0,  3, 12, 27, 48, 75
-  ! means:          1,  7, 19, 37, 61
-  ! centers:      0.75, 6.75, 18.75, 36.75, 60.75
-  call this%reconstruct( (/2.,2.,2.,2.,2./), (/1.,7.,19.,37.,61./) )
-  do k = 1, 5
-    ul(k) = this%f(k, 0.)
-    um(k) = this%f(k, 0.5)
-    ur(k) = this%f(k, 1.)
-  enddo
-  call test%real_arr(5, ul, (/1.,3.,12.,27.,61./), 'Return left edge')
-  call test%real_arr(5, um, (/1.,6.75,18.75,36.75,61./), 'Return center')
-  call test%real_arr(5, ur, (/1.,12.,27.,48.,61./), 'Return right edge')
-
   if (verbose) write(stdout,'(a)') 'PPM_hybgen:unit_tests testing with a vanished layer'
 
   ! The straight line above with the middle layer vanished, which is then PCM
@@ -137,7 +119,18 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%ur(3), 7., 'Right edge of vanished layer')
 
   call this%destroy()
-  deallocate( um, ul, ur )
+
+  if (verbose) write(stdout,'(a)') 'PPM_hybgen:unit_tests testing with cubic on a non-uniform grid'
+  ! The edge values of a cubic, f(z) = 4 z^3, are reproduced on a non-uniform grid, except in the two
+  ! cells at each end, because the slopes in the boundary cells, which are PCM, are zero
+  h7 = (/ 1., 2., 0.5, 1.5, 1., 0.75, 1.25 /)
+  call this%polynomial_column( h7, 8., (/0.,0.,0.,4./), u7, ul7, ur7 )
+  call this%init(7)
+  call this%reconstruct( h7, u7 )
+  call test%real_arr(3, (/ (this%f(k, 0.), k=3,5) /), ul7(3:5), 'Cubic left edges, non-uniform grid')
+  call test%real_arr(3, (/ (this%f(k, 1.), k=3,5) /), ur7(3:5), 'Cubic right edges, non-uniform grid')
+  call this%destroy()
+  deallocate( um )
 
   unit_tests = test%summarize('PPM_hybgen:unit_tests')
 

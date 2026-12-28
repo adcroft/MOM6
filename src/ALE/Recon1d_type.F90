@@ -89,6 +89,8 @@ contains
   !> Set debugging
   procedure :: set_debug => a_set_debug
 
+  !> Cell means and edge values of a polynomial, for use in unit_tests()
+  procedure, nopass, non_overridable :: polynomial_column => polynomial_column
   !> The fewest cells in a column that the reconstruction can be used for
   procedure, nopass :: min_cells => one_cell
 
@@ -275,6 +277,52 @@ real function x(this, k, t)
     if ( abs(t - this%u_mean(k)) > 0. ) x = 0.5 + slp * sign(0.5, t - this%u_mean(k))
   endif
 end function x
+
+!> Cell means and edge values of a polynomial on a column of cells, for use in unit_tests()
+!!
+!! The polynomial is c(0) + c(1) z + c(2) z**2 + ..., where z is z0 at the left edge of the first
+!! cell and increases by h(k) across cell k. The number of cells is the size of h, and the degree of
+!! the polynomial is set by the size of c.
+!!
+!! The mean of z**p over a cell from z_l to z_r is
+!!   ( z_l**p + z_l**(p-1) z_r + ... + z_r**p ) / ( p + 1 )
+!! which, unlike the difference of z**(p+1) divided by the thickness, does not subtract similar numbers
+!! and is also valid for a vanished cell. The results are exact, without round-off, if z0, h, and
+!! c(p) / ( p + 1 ) are numbers with few significant bits, e.g. 0.5, 1.5 or 2.
+pure subroutine polynomial_column(h, z0, c, u_mean, u_left, u_right)
+  real, intent(in)  :: h(:)       !< Thicknesses of the cells [H]
+  real, intent(in)  :: z0         !< Position of the left edge of the first cell [H]
+  real, intent(in)  :: c(0:)      !< Coefficients of the polynomial, c(p) multiplies z**p [A H-p]
+  real, intent(out) :: u_mean(:)  !< Cell means of the polynomial [A]
+  real, intent(out) :: u_left(:)  !< Values of the polynomial at the left edges of the cells [A]
+  real, intent(out) :: u_right(:) !< Values of the polynomial at the right edges of the cells [A]
+  ! Local variables
+  real :: z_l, z_r     ! Positions of the left and right edges of a cell [H]
+  real :: zp_l, zp_r   ! z_l**p and z_r**p [Hp]
+  real :: sum_p        ! The sum of z_l**i z_r**(p-i) for i = 0 to p [Hp]
+  integer :: k, p
+
+  z_r = z0
+  do k = 1, size(h)
+    z_l = z_r
+    z_r = z_l + h(k)
+    zp_l = 1.
+    zp_r = 1.
+    sum_p = 1.
+    u_mean(k) = c(0)
+    u_left(k) = c(0)
+    u_right(k) = c(0)
+    do p = 1, ubound(c, 1)
+      zp_l = zp_l * z_l
+      zp_r = zp_r * z_r
+      sum_p = zp_l + ( z_r * sum_p )
+      u_mean(k) = u_mean(k) + ( c(p) / real(p+1) ) * sum_p
+      u_left(k) = u_left(k) + c(p) * zp_l
+      u_right(k) = u_right(k) + c(p) * zp_r
+    enddo
+  enddo
+
+end subroutine polynomial_column
 
 !> Remaps the column to subgrid h_sub
 !!

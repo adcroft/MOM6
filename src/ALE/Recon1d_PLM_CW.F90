@@ -184,6 +184,8 @@ logical function unit_tests(this, verbose, stdout, stderr)
   ! Local variables
   real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
   real, allocatable :: ull(:), urr(:) ! test values [A]
+  real :: h7(7), u7(7) ! Thicknesses [H] and cell means [A] of a polynomial on a non-uniform grid
+  real :: ul7(7), ur7(7) ! Edge values of the polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -252,6 +254,16 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(4, ur, (/0.,4.,5.,7./), 'Evaluation on right edge')
 
   deallocate( um, ul, ur )
+
+  ! The slope of a parabola, f(z) = 3 z^2, is the difference between its edge values. This tests the
+  ! dependence of the slope on the thicknesses more fully than a straight line does.
+  h7 = (/ 1., 2., 0.5, 1.5, 1., 0.75, 1.25 /)
+  call this%polynomial_column( h7, 8., (/0.,0.,3./), u7, ul7, ur7 )
+  call this%init(7)
+  call this%reconstruct( h7, u7 )
+  call test%real_arr(5, (/ (this%dfdx(k, 0.5), k=2,6) /), ur7(2:6) - ul7(2:6), &
+                     'Slopes of parabola, non-uniform grid')
+  call this%destroy()
 
   unit_tests = test%summarize('PLM_CW:unit_tests')
 

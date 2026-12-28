@@ -203,6 +203,8 @@ logical function unit_tests(this, verbose, stdout, stderr)
   real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
   real, allocatable :: ull(:), urr(:) ! test values [A]
   real :: u5(5), um5(5) ! cell means and reconstructed cell averages for the conservation test [A]
+  real :: h7(7), u7(7) ! Thicknesses [H] and cell means [A] of a polynomial on a non-uniform grid
+  real :: ul7(7), ur7(7) ! Edge values of the polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -251,6 +253,16 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um5(k) = this%average(k, 0., 1.)
   enddo
   call test%real_arr(5, um5, u5, 'Cell averages equal cell means', robits=4)
+
+  call this%destroy()
+  ! A straight line, f(z) = 1 + 2 z, is reproduced on a non-uniform grid, except in the boundary cells
+  h7 = (/ 1., 2., 0.5, 1.5, 1., 0.75, 1.25 /)
+  call this%polynomial_column( h7, 8., (/1.,2./), u7, ul7, ur7 )
+  call this%init(7)
+  call this%reconstruct( h7, u7 )
+  call test%real_arr(5, (/ (this%f(k, 0.), k=2,6) /), ul7(2:6), 'Linear left edges, non-uniform grid')
+  call test%real_arr(5, (/ (this%f(k, 1.), k=2,6) /), ur7(2:6), 'Linear right edges, non-uniform grid')
+  call this%destroy()
 
   unit_tests = test%summarize('MPLM_WA:unit_tests')
 

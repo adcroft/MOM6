@@ -63,7 +63,8 @@ type, abstract :: Recon1d
 
   ! The following declare which properties a reconstruction claims, and so which tests in
   ! recon1d_properties::check_properties() are applied. They default to true, and a
-  ! reconstruction that does not have a property sets the claim to false in its init().
+  ! reconstruction that does not have a property sets the claim to false in its init(). The exception
+  ! is claims_vanished_ends, which few reconstructions have, and which they set to true.
   logical :: claims_reflection = .true. !< True if the reconstruction of a reflected column is
                                         !! the reflection of the reconstruction
   logical :: claims_h_scaling = .true. !< True if the reconstruction is unchanged when the
@@ -75,6 +76,8 @@ type, abstract :: Recon1d
                                        !! ends of the intervals, exactly, however small they are
   logical :: claims_exact_mean = .true. !< True if the average over the whole of a cell is the
                                         !! cell mean bitwise
+  logical :: claims_vanished_ends = .false. !< True if the reconstruction is unchanged when vanished
+                                        !! layers, with any values, are added to the ends of the column
 contains
 
   ! The following functions/subroutines are deferred and must be provided specifically by each scheme

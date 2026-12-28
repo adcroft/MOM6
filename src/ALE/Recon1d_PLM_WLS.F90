@@ -85,6 +85,9 @@ subroutine init(this, n, h_neglect, check)
   ! The least squares slopes are not limited, so the edge values are not ordered
   this%check_edges_ordered = .false.
 
+  ! The least squares fit is weighted by thickness, so a vanished neighbor is the same as no neighbor
+  this%claims_vanished_ends = .true.
+
 end subroutine init
 
 !> Calculate a 1D PLM_WLS reconstruction based on h(:) and u(:)

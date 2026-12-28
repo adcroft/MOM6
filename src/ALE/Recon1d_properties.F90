@@ -25,13 +25,13 @@ contains
 !> Runs the generic property tests that apply to all reconstructions and returns True for
 !! any fails, False otherwise
 !!
-!! Reflection, h scaling, u scaling, and the order of the averages over consecutive intervals are
-!! only tested if the reconstruction claims them. The other tests apply to all reconstructions:
-!! set_PCM_cells(), that the average over a whole cell is the cell mean (bitwise, if the exact mean
-!! is claimed, and otherwise to round-off), that the averages over adjacent intervals add up, that
-!! the averages over the pieces of a divided cell add up to the cell mean, that the averages agree with
-!! the quadrature of f(), that dfdx() is the derivative of f(), and the reconstruction's own consistency
-!! checks, check_reconstruction().
+!! Reflection, h scaling, u scaling, vanished layers at the ends of the column, and the order of the
+!! averages over consecutive intervals are only tested if the reconstruction claims them. The other
+!! tests apply to all reconstructions: set_PCM_cells(), that the average over a whole cell is the
+!! cell mean (bitwise, if the exact mean is claimed, and otherwise to round-off), that the averages
+!! over adjacent intervals add up, that the averages over the pieces of a divided cell add up to the
+!! cell mean, that the averages agree with the quadrature of f(), that dfdx() is the derivative of
+!! f(), and the reconstruction's own consistency checks, check_reconstruction().
 !!
 !! The claims are set by init(), so the reconstruction must be initialized. The state of the
 !! reconstruction is replaced, and the state of the random number generator is restored on
@@ -110,6 +110,14 @@ logical function check_properties(recon, verbose, stdout, stderr, label)
           call test%test( fails, 'u scaling by -2**'//trim(n_str) )
         endif
       enddo
+    enddo
+  endif
+
+  if (recon%claims_vanished_ends) then
+    call random_seed( put=seed ) ! So that the columns do not depend on the tests above
+    do n = recon%min_cells(), 12
+      write(n_str,'(i0)') n
+      call test%test( test_vanished_ends(recon, n, 100, stdout), 'vanished ends, n='//trim(n_str) )
     enddo
   endif
 
@@ -717,6 +725,70 @@ logical function test_reflection(this, n, niter, stdout)
 
 end function test_reflection
 
+!> Returns true if, in any of niter random columns, adding vanished layers to the ends of the column
+!! changes, bitwise, the reconstruction of the original cells
+!!
+!! Two layers of zero thickness, with random values, are added: both at one end, or one at each end.
+!! The reconstructions are compared through f(), dfdx() and average() at random positions.
+logical function test_vanished_ends(this, n, niter, stdout)
+  class(Recon1d), intent(inout) :: this   !< This reconstruction
+  integer,        intent(in)    :: n      !< Number of cells in the original column
+  integer,        intent(in)    :: niter  !< Number of random columns to try
+  integer,        intent(in)    :: stdout !< I/O channel for stdout
+  ! Local variables
+  class(Recon1d), allocatable :: that ! The reconstruction of the column with the added layers
+  real :: h(n), h_v(n+2) ! Thicknesses of the original column, and with the added layers [H]
+  real :: u(n), u_v(n+2) ! Cell means of the original column, and with the added layers [A]
+  real :: x(2) ! Random positions within a cell [nondim]
+  real :: xa, xb ! The positions, x, in increasing order [nondim]
+  real :: val(3), val_v(3) ! f(xa), dfdx(xa) and the average from xa to xb for the original
+                           ! column, and with the added layers [A]
+  integer :: n_left ! Number of layers added at the left end, 0 to 2, with the rest at the right end
+  integer :: iter, k, i
+
+  allocate( that, mold=this )
+  call this%init(n, h_neglect=1.e-30)
+  call that%init(n+2, h_neglect=1.e-30)
+
+  test_vanished_ends = .false.
+  columns: do iter = 1, niter
+    call random_column(h, u, 0.05)
+    n_left = mod(iter, 3)
+    call random_column(h_v, u_v, 0.) ! Only the values in the added layers are used
+    h_v(:) = 0.
+    h_v(n_left+1:n_left+n) = h(:)
+    u_v(n_left+1:n_left+n) = u(:)
+
+    call this%reconstruct(h, u)
+    call that%reconstruct(h_v, u_v)
+
+    do k = 1, n
+      do i = 1, 10
+        call random_number( x )
+        x(:) = max( 0., min( 1., 1.2 * x(:) - 0.1 ) ) ! About 8% are at each edge
+        xa = minval(x)
+        xb = maxval(x)
+        val(:) = (/ this%f(k, xa), this%dfdx(k, xa), this%average(k, xa, xb) /)
+        val_v(:) = (/ that%f(n_left+k, xa), that%dfdx(n_left+k, xa), that%average(n_left+k, xa, xb) /)
+        if (any( val(:) /= val_v(:) )) then ! Write the details of the first fail only
+          test_vanished_ends = .true.
+          write(stdout,'(3(a,i0),a,f6.4,a,f6.4)') 'test_vanished_ends: iter=', iter, ' k=', k, &
+                ' layers added at left=', n_left, ' x=', xa, ' to ', xb
+          write(stdout,*) ' h=', h
+          write(stdout,*) ' u=', u
+          write(stdout,*) ' u with added layers=', u_v
+          write(stdout,*) ' f, dfdx, average=', val
+          write(stdout,*) ' with added layers=', val_v
+          exit columns
+        endif
+      enddo
+    enddo
+  enddo columns
+
+  call that%destroy()
+
+end function test_vanished_ends
+
 !> Returns true if set_PCM_cells() does not replace the reconstruction with PCM in the
 !! indicated cells, or changes it in the other cells
 !!
@@ -938,8 +1010,8 @@ end function test_u_scaling
 !!
 !! \section section_recon1d_properties_claimed Properties that are tested if claimed
 !!
-!! These are claimed by default. A reconstruction that does not have one of these properties sets
-!! the flag that is named to false in its init(). All are tested bitwise.
+!! These are claimed by default, except for vanished ends. A reconstruction that does not have one of
+!! these properties sets the flag that is named to false in its init(). All are tested bitwise.
 !! - Reflection symmetry (claims_reflection, [test_reflection()](\ref recon1d_properties::test_reflection)):
 !!   turning the column upside down turns the reconstruction upside down. If \f$ f^r \f$ is the
 !!   reconstruction of the column with \f$ h^r_k = h_{n+1-k} \f$ and
@@ -968,6 +1040,17 @@ end function test_u_scaling
 !!   cells are in order wherever the edge values are. Remapping averages over consecutive intervals, so
 !!   a failure means that round-off in average() can create an extremum that is not in the
 !!   reconstruction. There is no allowance for round-off.
+!! - Vanished ends (claims_vanished_ends,
+!!   [test_vanished_ends()](\ref recon1d_properties::test_vanished_ends)): adding layers of zero
+!!   thickness to the ends of the column, with any values, leaves the reconstruction of the original
+!!   cells unchanged. If \f$ f^v \f$ is the reconstruction with \f$ m \f$ layers added at the left end,
+!!   and any number at the right end, then
+!!   \f[ f^v_{m+k}(x) = f_k(x) , \qquad 1 \le k \le n . \f]
+!!   Model columns often have vanished layers at the bottom, with values that have no meaning, which
+!!   should not affect the layers above. Few reconstructions have this property, because most treat the
+!!   end cells differently, e.g. using PCM, or use the value of a neighbor whatever its thickness, so
+!!   it is not claimed by default. Vanished layers between cells are not tested because they
+!!   separate cells that were neighbors, which changes the data that a reconstruction uses.
 !!
 !! \section section_recon1d_properties_all Properties that are tested for all reconstructions
 !!

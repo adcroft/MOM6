@@ -79,6 +79,9 @@ subroutine init(this, n, h_neglect, check)
 
   this%is_initialized = .true.
 
+  ! Each cell is independent of the others
+  this%claims_vanished_ends = .true.
+
 end subroutine init
 
 !> Calculate a 1D PCM reconstructions based on h(:) and u(:)

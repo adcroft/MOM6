@@ -18,7 +18,7 @@ public PLM_WLS
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
 !! - average()            -> recon1d_plm.average()
-!! - f()                       *locally defined
+!! - f()                -> recon1d_plm.f()
 !! - dfdx()               -> recon1d_plm.dfdx()
 !! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction()    *locally defined (calls recon1d_plm.check_reconstruction())
@@ -40,8 +40,6 @@ contains
   procedure :: init => init
   !> Implementation of the PLM_WLS reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of evaluating the PLM_WLS reconstruction at a point [A]
-  procedure :: f => f
   !> Implementation of deallocation for PLM_WLS
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PLM_WLS reconstruction
@@ -144,24 +142,6 @@ subroutine reconstruct(this, h, u)
   enddo
 
 end subroutine reconstruct
-
-!> Value of PLM_WLS reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: du ! Difference across cell [A]
-
-  du = this%ur(k) - this%ul(k)
-
-  ! This expression might be used beyond the element to evaluate
-  ! LS errors. In other PLM implementations x is bounded to the
-  ! element and the expressions are constructed to not exceed
-  ! bounds. There are no such constraints for PLM_WLS.
-  f = this%u_mean(k) + du * ( x - 0.5)
-  !f = this%u_mean(k) + this%slp(k) * ( x - 0.5)
-
-end function f
 
 !> Deallocate the PLM reconstruction
 subroutine destroy(this)

@@ -169,66 +169,83 @@ pure subroutine bounded_edges(u_c, half_slp, bnd_l, bnd_r, u_left, u_right)
 end subroutine bounded_edges
 
 !> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
+!!
+!! The following hold bitwise, without any allowance for round-off. The averages over consecutive
+!! intervals, including intervals of zero width, are in the order of the edge values, and of the values,
+!! f(), at the ends of the intervals. The average over an interval of zero width is f(). The average over
+!! the whole cell is the cell mean, and the averages are reflection symmetric.
 real function average(this, k, xa, xb)
-  class(PLM),    intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Values at xa and xb [A]
+  class(PLM), intent(in) :: this !< This reconstruction
+  integer,    intent(in) :: k    !< Cell number
+  real,       intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
+  real,       intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
+  real :: d_L ! The change from the left edge value to the cell mean, u - ul [A]
+  real :: d_R ! The change from the cell mean to the right edge value, ur - u [A]
+  real :: s_a ! Twice the distance from the left edge to the mid-point of xa and xb (0 to 2) [nondim]
+  real :: s_b ! Twice the distance from the mid-point of xa and xb to the right edge (0 to 2) [nondim]
+  real :: r_a ! The rise from the left edge value to the average [A]
+  real :: r_b ! The rise from the average to the right edge value [A]
+  real :: w_L, w_R, w_C ! Weights that select one of the three expressions, each 0 or 1 [nondim]
 
-  ! This form is not guaranteed to be bounded by {ul,ur}
-! u_a = this%ul(k) * ( 1. - xa ) + this%ur(k) * xa
-! u_b = this%ul(k) * ( 1. - xb ) + this%ur(k) * xb
-! average = 0.5 * ( u_a + u_b )
+  ! The average is the value at the mid-point of the interval. It is found from the edge value nearer
+  ! to the mid-point, as
+  !   ul + d_L s_a  or  ur - d_R s_b
+  ! where s_a and s_b are twice the distances of the mid-point from the left and right edges, so
+  ! that s_a + s_b = 2, and is the cell mean where s_a = s_b. This is a simplification of the average
+  ! of the PPM class. Each distance is found from the positions relative to that edge, rather than one
+  ! from the other, so that exchanging left and right exchanges s_a and s_b, bitwise.
+  !
+  ! Every operation on the positions is monotonic, and rounding does not change the order of the
+  ! results of a monotonic operation, so the averages on the same side of the center are ordered
+  ! exactly, and are not outside of the edge value. For s_a < s_b, s_a <= 1 - epsilon/2, so r_a is
+  ! rounded to a smaller magnitude than d_L, and is therefore smaller in magnitude than u - ul even
+  ! before that was rounded. Hence ul + r_a does not pass the cell mean, and neither does ur - r_b, so
+  ! the averages on opposite sides of the center are also ordered exactly.
+  !
+  ! The inexact products are in separate statements from the sums so that they are not contracted
+  ! into fused multiply-adds, which some compilers do despite parentheses.
+  d_L = ( this%u_mean(k) - this%ul(k) )
+  d_R = ( this%ur(k) - this%u_mean(k) )
+  s_a = ( xa + xb )
+  s_b = ( ( 1. - xa ) + ( 1. - xb ) )
+  r_a = ( d_L * s_a )
+  r_b = ( d_R * s_b )
 
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! The following expression is exact at xmab=0 and xmab=1,
-  ! i.e. gives the numerically correct values.
-  ! It is not obvious that the expression is monotonic but according to
-  ! https://math.stackexchange.com/questions/907329/accurate-floating-point-linear-interpolation
-  ! it will be for the default rounding behavior. Otherwise, is it
-  ! possible this expression can be outside the range of ul and ur?
-! average = this%ul(k) * ( 1. - xmab ) + this%ur(k) * xmab
-  ! Empirically it fails the uniform value test
-
-  ! The following is more complicated but seems to ensure being within bounds.
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k)  - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
-  ! Replace xmab with -1 for xmab<0.5, 1 for xmab>=0.5
-! xmab = sign(1., xmab-0.5)
-  ! Select either u_a or u_b, depending whether mid-point of xa, xb is smaller/larger than 0.5
-! average = xmab * u_b + ( 1. - xmab ) * u_a
-
-  ! Since u_a and u_b are both bounded, this will preserve uniformity but will the
-  ! sum be bounded? Empirically it seems to work...
-  average = 0.5 * ( u_a + u_b )
+  ! The weights are each 0 or 1, so the products and sums with them are exact
+  w_L = ( 0.5 - sign(0.5, s_a - s_b) ) ! 1 if nearer the left edge, otherwise 0
+  w_R = ( 0.5 - sign(0.5, s_b - s_a) ) ! 1 if nearer the right edge, otherwise 0
+  w_C = ( 1. - ( w_L + w_R ) )         ! 1 if at the center, otherwise 0
+  average = ( ( ( w_L * ( this%ul(k) + r_a ) ) + ( w_R * ( this%ur(k) - r_b ) ) ) + ( w_C * this%u_mean(k) ) )
 
 end function average
 
 !> Value of a PLM reconstruction at a point in cell k [A]
+!!
+!! The values at x = 0 and x = 1 are the edge values bitwise, the values are monotonic and
+!! reflection symmetric, and the value is the same bitwise as the average() over an interval of
+!! zero width. This is only valid for 0 <= x <= 1. The value is not bounded to the edge values
+!! outside of the cell.
 real function f(this, k, x)
   class(PLM),    intent(in) :: this !< This reconstruction
   integer,       intent(in) :: k    !< Cell number
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: d_L ! The change from the left edge value to the cell mean, u - ul [A]
+  real :: d_R ! The change from the cell mean to the right edge value, ur - u [A]
+  real :: r_a ! The rise from the left edge value to the value at x [A]
+  real :: r_b ! The rise from the value at x to the right edge value [A]
+  real :: w_L, w_R, w_C ! Weights that select one of the three expressions, each 0 or 1 [nondim]
 
-  du = this%ur(k) - this%ul(k)
-  xc = max( 0., min( 1., x ) )
+  ! These are the expressions of average() with xa = xb = x, where they are explained
+  d_L = ( this%u_mean(k) - this%ul(k) )
+  d_R = ( this%ur(k) - this%u_mean(k) )
+  r_a = ( d_L * ( 2. * x ) )
+  r_b = ( d_R * ( 2. * ( 1. - x ) ) )
 
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
+  ! The weights are each 0 or 1, so the products and sums with them are exact
+  w_L = ( 0.5 - sign(0.5, x - 0.5) ) ! 1 if x < 1/2, otherwise 0
+  w_R = ( 0.5 - sign(0.5, 0.5 - x) ) ! 1 if x > 1/2, otherwise 0
+  w_C = ( 1. - ( w_L + w_R ) )       ! 1 if x = 1/2, otherwise 0
+  f = ( ( ( w_L * ( this%ul(k) + r_a ) ) + ( w_R * ( this%ur(k) - r_b ) ) ) + ( w_C * this%u_mean(k) ) )
 
 end function f
 
@@ -238,7 +255,7 @@ real function dfdx(this, k, x)
   integer,       intent(in) :: k    !< Cell number
   real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
 
-  dfdx = this%ur(k) - this%ul(k)
+  dfdx = ( this%ur(k) - this%ul(k) )
 
 end function dfdx
 

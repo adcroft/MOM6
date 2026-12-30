@@ -2,13 +2,18 @@
 ! See the LICENSE file for licensing information.
 ! SPDX-License-Identifier: Apache-2.0
 
-!> Piecewise Linear Method 1D reconstruction in index space and boundary extrapolation
+!> Monotonized Piecewise Linear Method 1D reconstruction in index space and boundary extrapolation
 !!
 !! This implementation of PLM follows Colella and Woodward, 1984 \cite colella1984, except for assuming
-!! uniform resolution so that the method is independent of grid spacing. The cell-wise reconstructions
-!! are limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors.
-!! The slope of the first and last cells are set so that the first interior edge values match the interior
-!! cell (i.e. extrapolates from the interior).
+!! uniform resolution so that the method is independent of grid spacing. The interior cells are
+!! reconstructed as in recon1d_mplm_cwk: the cell-wise reconstructions are limited so that the edge values
+!! (which are also the extrema in a cell) are bounded by the neighboring cell means, and then a monotonizing
+!! pass repeats the limiting using the averaged edge values at each interface in place of the cell means.
+!! The slopes of the first and last cells are then set so that their interior edge values match the
+!! adjacent edge values of the neighboring interior cells (i.e. extrapolates from the interior). The
+!! outer edge values of the first and last cells are therefore not bounded by the cell means.
+!! For n=1 the single cell is PCM, and for n=2 the two cells form a straight line (in index space)
+!! through the two cell means, with the interface value being the average of the two means.
 module Recon1d_EMPLM_CWK
 
 use numerical_testing_type, only : testing
@@ -18,22 +23,24 @@ implicit none ; private
 
 public EMPLM_CWK
 
-!> PLM reconstruction following Colella and Woodward, 1984
+!> Monotonized PLM reconstruction following Colella and Woodward, 1984, with extrapolated boundary cells
 !!
 !! Implemented by extending recon1d_mplm_cwk.
 !!
 !! The source for the methods ultimately used by this class are:
 !! - init()                 -> recon1d_mplm_cwk -> recon1d_plm_cw.init()
 !! - reconstruct()             *locally defined
-!! - average()              -> recon1d_mplm_cwk -> recon1d_plm_cw.average()
-!! - f()                    -> recon1d_mplm_cwk -> recon1d_plm_cw.f()
-!! - dfdx()                 -> recon1d_mplm_cwk -> recon1d_plm_cw.dfdx()
+!! - average()              -> recon1d_mplm_cwk -> recon1d_plm_cw -> recon1d_plm.average()
+!! - f()                    -> recon1d_mplm_cwk -> recon1d_plm_cw -> recon1d_plm.f()
+!! - dfdx()                 -> recon1d_mplm_cwk -> recon1d_plm_cw -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
-!! - destroy()              -> recon1d_mplm_cwk -> recon1d_plm_cw.destroy()
-!! - set_PCM_cells()       -> recon1d_plm_cw.set_PCM_cells()
+!! - destroy()              -> recon1d_plm.destroy()
+!! - set_PCM_cells()        -> recon1d_plm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_mplm_cwk -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> recon1d_mplm_cwk.reconstruct()
 type, extends (MPLM_CWK) :: EMPLM_CWK
 
@@ -42,47 +49,41 @@ contains
   procedure :: reconstruct => reconstruct
   !> Implementation of unit tests for the EMPLM_CWK reconstruction
   procedure :: unit_tests => unit_tests
-  !> The fewest cells in a column that EMPLM_CWK can be used for, which is three
-  procedure, nopass :: min_cells => three_cells
 
 end type EMPLM_CWK
 
 contains
 
-!> Returns 3, the fewest cells that EMPLM_CWK can be used for
-integer function three_cells()
-
-  three_cells = 3
-
-end function three_cells
-
-!> Calculate a 1D PLM reconstructions based on h(:) and u(:)
+!> Calculate a 1D EMPLM_CWK reconstruction based on h(:) and u(:)
+!!
+!! The MPLM_CWK reconstruction is followed by extrapolation of the slopes of the first and last cells.
+!! For n=1 the result is PCM, and for n=2 a straight line through the two cell means.
 subroutine reconstruct(this, h, u)
   class(EMPLM_CWK), intent(inout) :: this !< This reconstruction
   real,             intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
   real,             intent(in)    :: u(*) !< Cell mean values [A]
   ! Local variables
-  real :: slp ! The PLM slopes (difference across cell) [A]
-  real :: sigma_l, sigma_c, sigma_r ! Left, central and right slope estimates as
-                                    ! differences across the cell [A]
-  real :: u_min, u_max ! Minimum and maximum value across cell [A]
-  real :: u_l, u_r, u_c ! Left, right, and center values [A]
-  real :: u_e(this%n+1) ! Average of edge values [A]
-  integer :: k, n
+  integer :: n
 
   n = this%n
 
   call this%reconstruct_parent(h, u)
 
+  if (n == 1) return ! A single cell is PCM
+  if (n == 2) then ! The interface value of a straight line through the two means
+    this%ur(1) = ( 0.5 * ( u(1) + u(2) ) )
+    this%ul(2) = this%ur(1)
+  endif
+
   this%ur(1) = this%ul(2)
-  this%ul(1) = u(1) + ( u(1) - this%ur(1) )
+  this%ul(1) = ( u(1) + ( u(1) - this%ur(1) ) )
 
   this%ul(n) = this%ur(n-1)
-  this%ur(n) = u(n) + ( u(n) - this%ul(n) )
+  this%ur(n) = ( u(n) + ( u(n) - this%ul(n) ) )
 
 end subroutine reconstruct
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs EMPLM_CWK reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(EMPLM_CWK), intent(inout) :: this    !< This reconstruction
   logical,          intent(in)    :: verbose !< True, if verbose
@@ -134,12 +135,11 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
-  ! valid for transport problems but not always appropriate for
-  ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! The interior cells are as for MPLM_CWK, with slopes 1, 1 and
+  ! edge values 2.5, 3.5 and 3.5, 4.5. The extrapolated boundary cells
+  ! then have slopes 5 and 5, so the slopes are 5, 1, 1, 5 and all the
+  ! edge values are in order (the reconstruction is monotonic), but the
+  ! outer edge values, ul(1)=-2.5 and ur(4)=9.5, are not bounded by the cell means.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)
@@ -148,7 +148,22 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(4, ul, (/-2.5,2.5,3.5,4.5/), 'Evaluation on left edge')
   call test%real_arr(4, ur, (/2.5,3.5,4.5,9.5/), 'Evaluation on right edge')
 
+  call this%destroy()
   deallocate( um, ul, ur )
+
+  allocate( ul(2), ur(2) )
+  call this%init(2)
+
+  ! Two cells are reconstructed by a straight line through the two means
+  call this%reconstruct( (/1.,1./), (/1.,3./) )
+  do k = 1, 2
+    ul(k) = this%f(k, 0.)
+    ur(k) = this%f(k, 1.)
+  enddo
+  call test%real_arr(2, ul, (/0.,2./), 'Evaluation on left edge, n=2')
+  call test%real_arr(2, ur, (/2.,4./), 'Evaluation on right edge, n=2')
+
+  deallocate( ul, ur )
 
   unit_tests = test%summarize('EMPLM_CWK:unit_tests')
 
@@ -156,5 +171,14 @@ end function unit_tests
 
 !> \namespace recon1d_emplm_cwk
 !!
+!! The interior cells are those of \ref recon1d_mplm_cwk. The first and last cells, which are PCM there,
+!! are given the slope that matches the edge value of their interior neighbor,
+!! \f[
+!!   u_{R,1} = u_{L,2} , \quad u_{L,1} = 2 \bar{u}_1 - u_{R,1} , \qquad
+!!   u_{L,n} = u_{R,n-1} , \quad u_{R,n} = 2 \bar{u}_n - u_{L,n} ,
+!! \f]
+!! so the outer edge values are not bounded by the cell means. For \f$ n = 1 \f$ the cell is PCM,
+!! and for \f$ n = 2 \f$ the shared edge value is \f$ (\bar{u}_1 + \bar{u}_2)/2 \f$, so the two cells
+!! form the straight line (in index space) through the two means.
 
 end module Recon1d_EMPLM_CWK

@@ -3,6 +3,36 @@
 ! SPDX-License-Identifier: Apache-2.0
 
 !> A generic type for vertical 1D reconstructions
+!!
+!! Recon1d is the abstract base class of the class-based reconstructions. The schemes, the
+!! OM4-era schemes they correspond to, and their properties are listed in the Vertical
+!! Reconstruction section of the documentation.
+!!
+!! A reconstruction is used as follows:
+!!  - recon1d_factory::new_recon1d() allocates the class for a named scheme, e.g. "C_PPM_CW";
+!!  - init() sets the number of cells, h_neglect and the claims and check_* flags;
+!!  - reconstruct() calculates the reconstruction from the thicknesses and cell means;
+!!  - average(), f() and dfdx() evaluate it in a cell, on the element 0 <= x <= 1;
+!!  - remap_to_sub_grid() integrates it over sub-cells, for remapping;
+!!  - set_PCM_cells() replaces it with PCM in indicated cells;
+!!  - destroy() deallocates it.
+!!
+!! Each reconstruction is tested in three ways:
+!!  - unit_tests() compares it with known (e.g. analytic) solutions;
+!!  - check_reconstruction() checks the internal consistency of a reconstruction, e.g. that the
+!!    cell means are preserved and that the edge values are bounded. The abstract classes
+!!    recon1d_plm::plm and recon1d_ppm::ppm provide the checks for their children, which are
+!!    selected by check_* flags. A reconstruction that does not pass a check sets its flag to
+!!    false in its init(), so each false check_* flag is an exemption;
+!!  - recon1d_properties::check_properties() tests general properties with random columns, some of
+!!    which only apply if the reconstruction claims them through its claims_* flags. The properties,
+!!    and why they matter, are described in recon1d_properties. These tests are generic, so a new
+!!    reconstruction is tested only by declaring its claims and checks.
+!!
+!! A new scheme needs a class (in a module of the same name prefixed with recon1d_), a case in
+!! recon1d_factory::new_recon1d(), its name in the list of valid schemes in mom_remapping, calls
+!! to its unit_tests() and check_properties(), and a uniformity test, in
+!! mom_remapping::remapping_unit_tests(), and a row in each table of the documentation.
 module Recon1d_type
 
 implicit none ; private
@@ -33,13 +63,21 @@ type, abstract :: Recon1d
 
   ! The following declare which properties a reconstruction claims, and so which tests in
   ! recon1d_properties::check_properties() are applied. They default to true, and a
-  ! reconstruction that does not have a property sets the claim to false in its init().
+  ! reconstruction that does not have a property sets the claim to false in its init(). The exception
+  ! is claims_vanished_ends, which few reconstructions have, and which they set to true.
   logical :: claims_reflection = .true. !< True if the reconstruction of a reflected column is
                                         !! the reflection of the reconstruction
   logical :: claims_h_scaling = .true. !< True if the reconstruction is unchanged when the
                                        !! thicknesses, and h_neglect, are scaled
   logical :: claims_u_scaling = .true. !< True if the reconstruction scales with the cell means,
                                        !! including a change of sign
+  logical :: claims_monotonic_averages = .true. !< True if the averages over consecutive intervals in a
+                                       !! cell are in the order of the values, f(), at the
+                                       !! ends of the intervals, exactly, however small they are
+  logical :: claims_exact_mean = .true. !< True if the average over the whole of a cell is the
+                                        !! cell mean bitwise
+  logical :: claims_vanished_ends = .false. !< True if the reconstruction is unchanged when vanished
+                                        !! layers, with any values, are added to the ends of the column
 contains
 
   ! The following functions/subroutines are deferred and must be provided specifically by each scheme
@@ -89,6 +127,8 @@ contains
   !> Set debugging
   procedure :: set_debug => a_set_debug
 
+  !> Cell means and edge values of a polynomial, for use in unit_tests()
+  procedure, nopass, non_overridable :: polynomial_column => polynomial_column
   !> The fewest cells in a column that the reconstruction can be used for
   procedure, nopass :: min_cells => one_cell
 
@@ -134,7 +174,8 @@ interface
 
   !> Point-wise value of reconstruction [A]
   !!
-  !! The function is only valid for 0 <= x <= 1. x is effectively clipped to this range.
+  !! The function is only valid for 0 <= x <= 1. The behavior for x outside of this range
+  !! is arbitrary and depends on the implementation.
   real function i_f(this, k, x)
     import :: Recon1d
     class(Recon1d), intent(in) :: this !< This reconstruction
@@ -144,7 +185,8 @@ interface
 
   !> Point-wise value of derivative reconstruction [A]
   !!
-  !! The function is only valid for 0 <= x <= 1. x is effectively clipped to this range.
+  !! The function is only valid for 0 <= x <= 1. The behavior for x outside of this range
+  !! is arbitrary and depends on the implementation.
   real function i_dfdx(this, k, x)
     import :: Recon1d
     class(Recon1d), intent(in) :: this !< This reconstruction
@@ -276,6 +318,52 @@ real function x(this, k, t)
   endif
 end function x
 
+!> Cell means and edge values of a polynomial on a column of cells, for use in unit_tests()
+!!
+!! The polynomial is c(0) + c(1) z + c(2) z**2 + ..., where z is z0 at the left edge of the first
+!! cell and increases by h(k) across cell k. The number of cells is the size of h, and the degree of
+!! the polynomial is set by the size of c.
+!!
+!! The mean of z**p over a cell from z_l to z_r is
+!!   ( z_l**p + z_l**(p-1) z_r + ... + z_r**p ) / ( p + 1 )
+!! which, unlike the difference of z**(p+1) divided by the thickness, does not subtract similar numbers
+!! and is also valid for a vanished cell. The results are exact, without round-off, if z0, h, and
+!! c(p) / ( p + 1 ) are numbers with few significant bits, e.g. 0.5, 1.5 or 2.
+pure subroutine polynomial_column(h, z0, c, u_mean, u_left, u_right)
+  real, intent(in)  :: h(:)       !< Thicknesses of the cells [H]
+  real, intent(in)  :: z0         !< Position of the left edge of the first cell [H]
+  real, intent(in)  :: c(0:)      !< Coefficients of the polynomial, c(p) multiplies z**p [A H-p]
+  real, intent(out) :: u_mean(:)  !< Cell means of the polynomial [A]
+  real, intent(out) :: u_left(:)  !< Values of the polynomial at the left edges of the cells [A]
+  real, intent(out) :: u_right(:) !< Values of the polynomial at the right edges of the cells [A]
+  ! Local variables
+  real :: z_l, z_r     ! Positions of the left and right edges of a cell [H]
+  real :: zp_l, zp_r   ! z_l**p and z_r**p [Hp]
+  real :: sum_p        ! The sum of z_l**i z_r**(p-i) for i = 0 to p [Hp]
+  integer :: k, p
+
+  z_r = z0
+  do k = 1, size(h)
+    z_l = z_r
+    z_r = z_l + h(k)
+    zp_l = 1.
+    zp_r = 1.
+    sum_p = 1.
+    u_mean(k) = c(0)
+    u_left(k) = c(0)
+    u_right(k) = c(0)
+    do p = 1, ubound(c, 1)
+      zp_l = zp_l * z_l
+      zp_r = zp_r * z_r
+      sum_p = zp_l + ( z_r * sum_p )
+      u_mean(k) = u_mean(k) + ( c(p) / real(p+1) ) * sum_p
+      u_left(k) = u_left(k) + c(p) * zp_l
+      u_right(k) = u_right(k) + c(p) * zp_r
+    enddo
+  enddo
+
+end subroutine polynomial_column
+
 !> Remaps the column to subgrid h_sub
 !!
 !! It is assumed that h_sub is a perfect sub-grid of h0, meaning each h0 cell
@@ -283,14 +371,15 @@ end function x
 !! indices isrc_start, isrc_end, isub_src provide this mapping, and are
 !! calculated in MOM_remapping
 !!
-!! This follows mom_remapping::remap_src_to_sub_grid(). The reconstructions that reproduce the
-!! OM4-era schemes call remap_to_sub_grid_legacy() instead.
+!! This is the algorithm of mom_remapping::remap_src_to_sub_grid(), with each sum parenthesized so
+!! that, with -fprotect-parens, optimizations do not change the order in which it is evaluated. The
+!! reconstructions that reproduce the OM4-era schemes call remap_to_sub_grid_legacy() instead.
 subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
                                    isrc_start, isrc_end, isrc_max, isub_src, &
                                    u_sub, uh_sub, u02_err)
   class(Recon1d), intent(in) :: this !< 1-D reconstruction type
   real,    intent(in)  :: h0(*)  !< Source grid widths (size n0) [H]
-  real,    intent(in)  :: u0(*)  !< Source grid widths (size n0) [H]
+  real,    intent(in)  :: u0(*)  !< Source cell means (size n0) [A]
   integer, intent(in)  :: n1      !< Number of cells in target grid
   real,    intent(in)  :: h_sub(*) !< Overlapping sub-cell thicknesses, h_sub [H]
   real,    intent(in)  :: h0_eff(*) !< Effective thickness of source cells (size n0) [H].
@@ -299,8 +388,8 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   integer, intent(in)  :: isrc_end(*) !< Index of last sub-cell within each source cell
   integer, intent(in)  :: isrc_max(*) !< Index of thickest sub-cell within each source cell
   integer, intent(in)  :: isub_src(*) !< Index of source cell for each sub-cell
-  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -309,7 +398,8 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   real :: dh_max ! Used to record which sub-cell is the largest contribution of a source cell [H]
   real :: xa, xb ! Non-dimensional position within a source cell (0..1) [nondim]
   real :: dh ! The width of the sub-cell [H]
-  real :: duh ! The total amount of accumulated stuff (u*h) [A H]
+  real :: duh(this%n) ! The amount in all but the thickest sub-cell of each source cell [A H]
+  real :: uh0(this%n) ! The amount in each source cell, u0*h0 [A H]
   real :: dh0_eff ! Running sum of source cell thickness [H]
   integer :: i0_last_thick_cell, n0
 
@@ -327,7 +417,7 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   enddo
 
   ! Loop over each sub-cell to calculate average/integral values within each sub-cell.
-  ! Uses: h_sub, isub_src, h0_eff
+  ! Uses: h_sub, isub_src, h0, u0
   ! Sets: u_sub, uh_sub
   xa = 0.
   dh0_eff = 0.
@@ -343,8 +433,9 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
     ! Evaluate average and integral for sub-cell i_sub.
     ! Integral is over distance dh but expressed in terms of non-dimensional
     ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-    dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+    dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
     if (h0(i0)>0.) then
+      ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
       xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
       xb = min(1., xb) ! This is only needed when the total target column is wider than the source column
       u_sub(i_sub) = this%average( i0, xa, xb )
@@ -372,8 +463,9 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! Evaluate average and integral for sub-cell i_sub.
   ! Integral is over distance dh but expressed in terms of non-dimensional
   ! positions with source cell from xa to xb  (0 <= xa <= xb <= 1).
-  dh0_eff = dh0_eff + dh ! Cumulative thickness within the source cell
+  dh0_eff = ( dh0_eff + dh ) ! Cumulative thickness within the source cell
   if (h0(i0)>0.) then
+    ! A division, not a reciprocal, so that xb = 1 exactly at the end of the cell
     xb = dh0_eff / h0(i0) ! This expression yields xa <= xb <= 1.0
     xb = min(1., xb) ! This is only needed when the total target column is wider than the source column
     u_sub(i_sub) = this%average( i0, xa, xb )
@@ -386,19 +478,24 @@ subroutine remap_to_sub_grid(this, h0, u0, n1, h_sub, h0_eff, &
   ! Loop over each source cell substituting the integral/average for the thickest sub-cell (within
   ! the source cell) with the residual of the source cell integral minus the other sub-cell integrals
   ! aka a genius algorithm for accurate conservation when remapping from Robert Hallberg (\@Hallberg-NOAA).
-  ! Uses: i0_last_thick_cell, isrc_max, h_sub, isrc_start, isrc_end, uh_sub, u0, h0
+  ! Uses: i0_last_thick_cell, isrc_max, h_sub, isrc_end, isub_src, uh_sub, u0, h0
   ! Updates: uh_sub
+  ! The products and sums are calculated in separate loops, and the sums are made in a single pass over
+  ! all sub-cells, so that optimizations do not change the answers.
+  do i0 = 1, n0
+    uh0(i0) = u0(i0) * h0(i0)
+    duh(i0) = 0.
+  enddo
+  do i_sub = 1, n0+n1+1
+    i0 = isub_src(i_sub)
+    if (i_sub /= isrc_max(i0) .and. i_sub <= isrc_end(i0)) duh(i0) = ( duh(i0) + uh_sub(i_sub) )
+  enddo
   do i0 = 1, i0_last_thick_cell
     i_max = isrc_max(i0)
     dh_max = h_sub(i_max)
     if (dh_max > 0.) then
-      ! duh will be the sum of sub-cell integrals within the source cell except for the thickest sub-cell.
-      duh = 0.
-      do i_sub = isrc_start(i0), isrc_end(i0)
-        if (i_sub /= i_max) duh = duh + uh_sub(i_sub)
-      enddo
-      uh_sub(i_max) = u0(i0)*h0(i0) - duh
-      u02_err = u02_err + max( abs(uh_sub(i_max)), abs(u0(i0)*h0(i0)), abs(duh) )
+      uh_sub(i_max) = uh0(i0) - duh(i0)
+      u02_err = ( u02_err + max( abs(uh_sub(i_max)), abs(uh0(i0)), abs(duh(i0)) ) )
     endif
   enddo
 
@@ -425,7 +522,7 @@ subroutine remap_to_sub_grid_legacy(this, h0, u0, n1, h_sub, h0_eff, &
                                    u_sub, uh_sub, u02_err)
   class(Recon1d), intent(in) :: this !< 1-D reconstruction type
   real,    intent(in)  :: h0(*)  !< Source grid widths (size n0) [H]
-  real,    intent(in)  :: u0(*)  !< Source grid widths (size n0) [H]
+  real,    intent(in)  :: u0(*)  !< Source cell means (size n0) [A]
   integer, intent(in)  :: n1      !< Number of cells in target grid
   real,    intent(in)  :: h_sub(*) !< Overlapping sub-cell thicknesses, h_sub [H]
   real,    intent(in)  :: h0_eff(*) !< Effective thickness of source cells (size n0) [H].
@@ -434,8 +531,8 @@ subroutine remap_to_sub_grid_legacy(this, h0, u0, n1, h_sub, h0_eff, &
   integer, intent(in)  :: isrc_end(*) !< Index of last sub-cell within each source cell
   integer, intent(in)  :: isrc_max(*) !< Index of thickest sub-cell within each source cell
   integer, intent(in)  :: isub_src(*) !< Index of source cell for each sub-cell
-  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n1) [A]
-  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n1) [A H]
+  real,    intent(out) :: u_sub(*) !< Sub-cell cell averages (size n0+n1+1) [A]
+  real,    intent(out) :: uh_sub(*) !< Sub-cell cell integrals (size n0+n1+1) [A H]
   real,    intent(out) :: u02_err !< Integrated reconstruction error estimates [A H]
   ! Local variables
   integer :: i_sub ! Index of sub-cell
@@ -468,7 +565,7 @@ subroutine remap_to_sub_grid_legacy(this, h0, u0, n1, h_sub, h0_eff, &
   enddo
 
   ! Loop over each sub-cell to calculate average/integral values within each sub-cell.
-  ! Uses: h_sub, isub_src, h0_eff
+  ! Uses: h_sub, isub_src, h0, u0
   ! Sets: u_sub, uh_sub
   xa = 0.
   dh0_eff = 0.
@@ -716,13 +813,13 @@ end function one_cell
 !! but defines the interfaces for members that implement a reconstruction.
 !!
 !! e.g. a chain of derived reconstructions might look like
-!!   Recon1d_type <- Recond1d_XYZ <- Recon1d_XYZ_v2
+!!   Recon1d_type <- Recon1d_XYZ <- Recon1d_XYZ_v2
 !! where
 !!   Recon1d_type      - defines the interfaces (this module)
 !!   Recon1d_XYZ       - extends Recon1d_type, implements the XYZ reconstruction in reconstruct(),
-!!                       and reconstruc_parent() -> reconstruct() of the same Recon1d_XYZ module
+!!                       and reconstruct_parent() -> reconstruct() of the same Recon1d_XYZ module
 !!   Recon1d_XYZ_v2    - implements a slight variant of Recon1d_XYZ via reconstruct()
-!!                       but reconstruc_parent() is not redefined so that it still is defined by Recon1d_XYZ
+!!                       but reconstruct_parent() is not redefined so that it still is defined by Recon1d_XYZ
 !!
 !! The schemes that use this structure are described in \ref Vertical_Reconstruction
 end module Recon1d_type

@@ -1,7 +1,9 @@
+! This file is part of MOM6, the Modular Ocean Model version 6.
+! See the LICENSE file for licensing information.
+! SPDX-License-Identifier: Apache-2.0
+
 !> Piecewise Linear Method using Weighted Conservative Least Squares 1D reconstruction
 module Recon1d_PLM_WLS
-
-! This file is part of MOM6. See LICENSE.md for the license.
 
 use numerical_testing_type, only : testing
 use Recon1d_PLM, only : PLM, PLM_check_reconstruction => check_reconstruction
@@ -15,18 +17,20 @@ public PLM_WLS
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
-!! - x()                    -> recon1d_type.x()
-!! - check_reconstruction() -> recon1d_plm.check_reconstruction()
+!! - average()            -> recon1d_plm.average()
+!! - f()                -> recon1d_plm.f()
+!! - dfdx()               -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
+!! - check_reconstruction()    *locally defined (calls recon1d_plm.check_reconstruction())
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM) :: PLM_WLS
+
   real, allocatable, private :: slp(:) !< Difference across cell, ur - ul [A].
                               !! This is redundant with ul and ur and not used
                               !! in any evaluations, but is needed for testing.
@@ -36,12 +40,6 @@ contains
   procedure :: init => init
   !> Implementation of the PLM_WLS reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_WLS average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PLM_WLS reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PLM_WLS reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of deallocation for PLM_WLS
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PLM_WLS reconstruction
@@ -87,6 +85,9 @@ subroutine init(this, n, h_neglect, check)
   ! The least squares slopes are not limited, so the edge values are not ordered
   this%check_edges_ordered = .false.
 
+  ! The least squares fit is weighted by thickness, so a vanished neighbor is the same as no neighbor
+  this%claims_vanished_ends = .true.
+
 end subroutine init
 
 !> Calculate a 1D PLM_WLS reconstruction based on h(:) and u(:)
@@ -98,9 +99,9 @@ subroutine reconstruct(this, h, u)
   real :: slp ! The PLM slopes (difference across cell) [A]
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0 ! Thickness of left and right cells with h_neglect added [H]
-  real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
-  real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
+  real :: h_l0, h_r0 ! Thickness of left and right cells, at least h_neglect [H]
+  real :: hxyl(this%n), hxyr(this%n) ! Contributions to numerator, <h x y> [H2 A]
+  real :: hx2l(this%n), hx2r(this%n) ! Contributions to denominator, <h x^2> [H3]
   integer :: n, km1, k, kp1
 
   n = this%n
@@ -113,86 +114,44 @@ subroutine reconstruct(this, h, u)
     u_c = u(k)
     u_r = u(kp1)
 
-    h_l = h(km1) * real( k - km1 ) ! This zeroes h_l at k==1
+    h_l = ( h(km1) * real( k - km1 ) ) ! This zeroes h_l at k==1
     h_c = h(k)
-    h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
+    h_r = ( h(kp1) * real( kp1 - k ) ) ! This zeroes h_r at k==n
 
     ! This is the slope that minimizes the error
-    !  sum_l={-1,1} h(k+l) * [ u(k+l) - u(k) + slp * ( z(k+l) - z(k) ) ]
+    !  sum_l={-1,1} h(k+l) * [ slp * ( z(k+l) - z(k) ) / h(k) - ( u(k+l) - u(k) ) ]**2
+    ! where z(k) is the position of the center of cell k,
     ! i.e. volume weighted least squares
-    h_l0 = h_l + this%h_neglect
-    h_r0 = h_r + this%h_neglect
-    hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
-    hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
-    hx2l = h_l0 * ( h_c + h_l0 )**2
-    hx2r = h_r0 * ( h_c + h_r0 )**2
-    slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r )
+    h_l0 = max( h_l, this%h_neglect )
+    h_r0 = max( h_r, this%h_neglect )
+    hxyl(k) = ( ( h_l * ( h_c + h_l ) ) * ( u_c - u_l ) )
+    hxyr(k) = ( ( h_r * ( h_c + h_r ) ) * ( u_r - u_c ) )
+    hx2l(k) = ( h_l0 * ( h_c + h_l0 )**2 )
+    hx2r(k) = ( h_r0 * ( h_c + h_r0 )**2 )
+  enddo
+
+  ! The sums are in a separate loop from the products so that they are not contracted
+  ! into fused multiply-adds, which would depend on the compiler and optimization
+  do k = 1, n
+    h_c = h(k)
+    u_c = u(k)
+    ! A division, not a reciprocal: the slope must be accurate to the last bit (see check_reconstruction())
+    slp = ( ( ( 2. * h_c ) * ( hxyr(k) + hxyl(k) ) ) / ( hx2l(k) + hx2r(k) ) )
 
     ! Mean value
     this%u_mean(k) = u_c
 
     ! Left edge
-    this%ul(k) = u_c - 0.5 * slp
+    this%ul(k) = ( u_c - ( 0.5 * slp ) )
 
     ! Right edge
-    this%ur(k) = u_c + 0.5 * slp
+    this%ur(k) = ( u_c + ( 0.5 * slp ) )
 
     ! Store slope
     this%slp(k) = slp
   enddo
 
 end subroutine reconstruct
-
-!> Value of PLM_WLS reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: du ! Difference across cell [A]
-
-  du = this%ur(k) - this%ul(k)
-
-  ! This expression might be used beyond the element to evaluate
-  ! LS errors. In other PLM implementations x is bounded to the
-  ! element and the expressions are constructed to not exceed
-  ! bounds. There are no such constraints for PLM_WLS.
-  f = this%u_mean(k) + du * ( x - 0.5)
-  !f = this%u_mean(k) + this%slp(k) * ( x - 0.5)
-
-end function f
-
-!> Derivative of PLM_WLS reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_WLS), intent(in) :: this !< This reconstruction
-  integer,        intent(in) :: k    !< Cell number
-  real,           intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,           intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Values at xa and xb [A]
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k)  - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k)  - this%ur(k) ) * ( 1. - xmab )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity but will the
-  ! sum be bounded? Emperically it seems to work...
-  average = 0.5 * ( u_a + u_b )
-
-end function average
 
 !> Deallocate the PLM reconstruction
 subroutine destroy(this)
@@ -233,12 +192,12 @@ logical function check_reconstruction(this, h, u)
   type(PLM_WLS) :: perturbed !< A perturbed reconstruction
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0, h_c0 ! Thickness of left, right, center cells with h_neglect added [H]
+  real :: h_l0, h_r0, h_c0 ! Thickness of left, right, center cells, at least h_neglect [H]
   real :: x_l, x_r ! Positions of left and right cells [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
-  real :: hy2l, hy2r ! Contributions to error, <h y^2> [H3]
-  real :: y_l, y_r ! Left, right, value differencess [A]
+  real :: hy2l, hy2r ! Contributions to error, <h y^2> [H A2]
+  real :: y_l, y_r ! Left, right, value differences [A]
   real :: b_h, bp_h ! slp / h_c [A H-1]
   integer :: km1, kp1
 
@@ -257,22 +216,22 @@ logical function check_reconstruction(this, h, u)
   ! The !DIR$ NOINLINE directive would be needed here to avoid ifort -O2 changing answers
   ! Now perturb the slope. The local error should not decrease.
   do k = 1, this%n
-    slp = this%slp(k) * ( 1.0 + 1. * epsilon(slp) )
+    slp = ( this%slp(k) * ( 1.0 + ( 1. * epsilon(slp) ) ) )
     perturbed%slp(k) = slp
-    perturbed%ul(k) = u(k) - 0.5 * slp
-    perturbed%ur(k) = u(k) + 0.5 * slp
+    perturbed%ul(k) = ( u(k) - ( 0.5 * slp ) )
+    perturbed%ur(k) = ( u(k) + ( 0.5 * slp ) )
     if ( LS_error(perturbed, k, h, u) < LS_error(this, k, h, u) ) check_reconstruction = .true.
 
-    slp = this%slp(k) * ( 1.0 - 1. * epsilon(slp) )
+    slp = ( this%slp(k) * ( 1.0 - ( 1. * epsilon(slp) ) ) )
     perturbed%slp(k) = slp
-    perturbed%ul(k) = u(k) - 0.5 * slp
-    perturbed%ur(k) = u(k) + 0.5 * slp
+    perturbed%ul(k) = ( u(k) - ( 0.5 * slp ) )
+    perturbed%ur(k) = ( u(k) + ( 0.5 * slp ) )
     if ( LS_error(perturbed, k, h, u) < LS_error(this, k, h, u) ) check_reconstruction = .true.
   enddo
 
 end function check_reconstruction
 
-!> Returns local least squares error for a particular cell
+!> Returns local least squares error for a particular cell [H3 A2]
 !!
 !! Note that this is the error relative to the minimum of the loss function so that at the
 !! true solution this function returns zero. See module documentation.
@@ -284,7 +243,7 @@ real function LS_error(this, k, h, u)
   ! Local variables
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_l0, h_r0, hc0 ! Thickness of left, right, center cells with h_neglect added [H]
+  real :: h_l0, h_r0, hc0 ! Thickness of left, right, center cells, at least h_neglect [H]
   real :: hx2l, hx2r ! Contributions to denominator, <h x^2> [H3]
   real :: hxyl, hxyr ! Contributions to numerator, <h x y> [H2 A]
   real :: slp ! The PLM slopes (difference across cell) [A]
@@ -296,20 +255,20 @@ real function LS_error(this, k, h, u)
   u_c = u(k)
   u_r = u(kp1)
 
-  h_l = h(km1) * real( k - km1 ) ! This zeroes h_l at k==1
-  h_r = h(kp1) * real( kp1 - k ) ! This zeroes h_r at k==n
+  h_l = ( h(km1) * real( k - km1 ) ) ! This zeroes h_l at k==1
+  h_r = ( h(kp1) * real( kp1 - k ) ) ! This zeroes h_r at k==n
   h_c = h(k)
-  hc0 = h_c + this%h_neglect
+  hc0 = max( h_c, this%h_neglect )
 
-  h_l0 = h_l + this%h_neglect
-  h_r0 = h_r + this%h_neglect
-  hxyl = ( h_l * ( h_c + h_l ) ) * ( u_c - u_l )
-  hxyr = ( h_r * ( h_c + h_r ) ) * ( u_r - u_c )
-  hx2l = h_l0 * ( h_c + h_l0 )**2
-  hx2r = h_r0 * ( h_c + h_r0 )**2
-  slp = 2. * h_c * ( hxyr + hxyl ) / ( hx2l + hx2r )
-  LS_error = h_c * ( ( hx2l + hx2r ) * ( this%slp(k) - slp ) )**2
-  LS_error = LS_error / ( hc0 * ( hx2l + hx2r ) )
+  h_l0 = max( h_l, this%h_neglect )
+  h_r0 = max( h_r, this%h_neglect )
+  hxyl = ( ( h_l * ( h_c + h_l ) ) * ( u_c - u_l ) )
+  hxyr = ( ( h_r * ( h_c + h_r ) ) * ( u_r - u_c ) )
+  hx2l = ( h_l0 * ( h_c + h_l0 )**2 )
+  hx2r = ( h_r0 * ( h_c + h_r0 )**2 )
+  slp = ( ( ( 2. * h_c ) * ( hxyr + hxyl ) ) / ( hx2l + hx2r ) ) ! As in reconstruct(), which this checks
+  LS_error = ( h_c * ( ( hx2l + hx2r ) * ( this%slp(k) - slp ) )**2 )
+  LS_error = ( LS_error / ( hc0 * ( hx2l + hx2r ) ) )
 end function LS_error
 
 !> Runs PLM_WLS reconstruction unit tests and returns True for any fails, False otherwise
@@ -415,11 +374,12 @@ end function unit_tests
 !!
 !! This implementation of PLM fits the slope using least squares, but retains conservation
 !! for the central cell by passing through the central value.
-!! Cell-wise reconstructions are NOT limited by neighbours.
+!! Cell-wise reconstructions are NOT limited by neighbours, unlike the other classes described in
+!! \ref recon1d_plm.
 !! Thus, this reconstruction does not yield monotonic profiles needed for the general remapping problem.
 !!
 !! The algorithm solves the least squares problem of fitting a straight line through
-!! the neighboring data. The line is constained to pass through the center cell,
+!! the neighboring data. The line is constrained to pass through the center cell,
 !! \f$ (x_{k}, y_{k}) \f$, so that the construction is conservative. The more general
 !! function \f$ f(x) = a_{k} + b_{k} x \f$ would not conserve for arbitrary data.
 !!
@@ -444,8 +404,8 @@ end function unit_tests
 !! When solving for \f$ b_k \f$, we solve \f$ dG/db = 0 \f$ where
 !! \f{align}{
 !!  dG/db &= 2 h_{k-1} e_{k-1} \frac{ de_{k-1} }{db} + 2 h_{k+1} e_{k+1} \frac{ de_{k+1} }{db} \\\\
-!!        &= 2 h_{k-1} ( b_k \frac{ x'_{k-1} }{ h_{k} } - \frac{ y'_{k-1} ) x'_{k-1} }{ h_{k} } +
-!!           2 h_{k+1} ( b_k \frac{ x'_{k+1} }{ h_{k} } - \frac{ y'_{k+1} ) x'_{k+1} }{ h_{k} } \\\\
+!!        &= 2 h_{k-1} \left( b_k \frac{ x'_{k-1} }{ h_{k} } - y'_{k-1} \right) \frac{ x'_{k-1} }{ h_{k} } +
+!!           2 h_{k+1} \left( b_k \frac{ x'_{k+1} }{ h_{k} } - y'_{k+1} \right) \frac{ x'_{k+1} }{ h_{k} } \\\\
 !!        &= 4 b_k \frac{ < h x'^2 > }{ h_{k}^2 } - 4 \frac{ < h x' y' > }{ h_{k} }
 !! \f}
 !! and where \f$ < a > = \frac{1}{2} ( a_{k-1} + a_{k+1} ) \f$.

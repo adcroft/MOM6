@@ -29,13 +29,15 @@ public PLM_hybgen_poly
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                 -> recon1d_plm_hybgen.dfdx()
+!! - dfdx()                 -> recon1d_plm_hybgen -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
-!! - unit_tests()           -> recon1d_plm_hybgen.unit_tests()
+!! - unit_tests()           -> recon1d_plm_hybgen.unit_tests() (so reports as "PLM_hybgen:unit_tests")
 !! - destroy()                 *locally defined
 !! - set_PCM_cells()           *locally defined
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> recon1d_plm_hybgen.init()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_hybgen) :: PLM_hybgen_poly
   real, allocatable :: slp(:) !< Right minus left edge values, as used by the OM4-era average() [A]
@@ -74,6 +76,15 @@ subroutine init(this, n, h_neglect, check)
 
   ! Not reflection symmetric because average() uses the OM4-era expressions of PLM_HYBGEN
   this%claims_reflection = .false.
+  ! To reproduce PLM_HYBGEN, average() is evaluated from the edge values for all intervals, so the
+  ! average over a whole cell is the cell mean only to round-off
+  this%claims_exact_mean = .false.
+  ! To reproduce PLM_HYBGEN, average() returns f() for intervals of zero width, which, by round-off,
+  ! can be out of order with the averages over adjacent intervals
+  this%claims_monotonic_averages = .false.
+
+  ! The OM4-era PLM_HYBGEN does not bound the edge values to correct round-off
+  this%check_edges_bounded = .false.
 
 end subroutine init
 
@@ -137,6 +148,8 @@ real function average(this, k, xa, xb)
   real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
 
   if (xb > xa) then
+    ! The expressions of the OM4-era scheme, kept unparenthesized so that this reproduces it
+    ! even with optimizations that contract or reorder them
     xmab = 0.5 * ( xa + xb )
     average = this%ul(k) + xmab * this%slp(k)
   else ! Point value, using the same expressions as the OM4-era average_value_ppoly()

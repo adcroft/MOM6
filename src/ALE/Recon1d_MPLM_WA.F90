@@ -9,12 +9,13 @@
 !! further limited to ensure the edge values moving across cell boundaries are monotone.
 !! The first and last cells are always limited to PCM.
 !!
-!! This differs from recon1d_mplm_wa_poly in the internally not polynomial representations
+!! This differs from recon1d_mplm_wa_poly in that internally no polynomial representations
 !! are referred to.
 module Recon1d_MPLM_WA
 
 use numerical_testing_type, only : testing
 use Recon1d_PLM_CW, only : PLM_CW
+use Recon1d_PLM, only : bounded_edges
 
 implicit none ; private
 
@@ -25,14 +26,16 @@ public MPLM_WA
 !! The source for the methods ultimately used by this class are:
 !! - init()                    *locally defined
 !! - reconstruct()             *locally defined
-!! - average()              -> recon1d_plm_cw.average()
-!! - f()                    -> recon1d_plm_cw.f()
-!! - dfdx()                 -> recon1d_plm_cw.dfdx()
+!! - average()              -> recon1d_plm_cw -> recon1d_plm.average()
+!! - f()                    -> recon1d_plm_cw -> recon1d_plm.f()
+!! - dfdx()                 -> recon1d_plm_cw -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
-!! - destroy()              -> recon1d_plm_cw.destroy()
-!! - set_PCM_cells()       -> recon1d_plm_cw.set_PCM_cells()
+!! - destroy()              -> recon1d_plm.destroy()
+!! - set_PCM_cells()        -> recon1d_plm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_plm_cw           -> recon1d_type.remap_to_sub_grid()
+!! - min_cells()            -> recon1d_type.one_cell()
 !! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
 type, extends (PLM_CW) :: MPLM_WA
@@ -61,17 +64,12 @@ subroutine init(this, n, h_neglect, check)
 
   call this%PLM_CW%init( n, h_neglect=h_neglect, check=check )
 
-  ! Not checked because the random-column consistency test (formerly in MOM_remapping) fails
-  ! abysmally, e.g. using intel/2023.2.0 on gaea at iter=6 with um~0.581492556923472,
-  ! ul~0.402083491713151 and ur~0.749082615698503
-  this%check_mean_of_edges = .false.
-
   ! The monotonized slopes order the edge values across edges
   this%check_edges_ordered = .true.
 
 end subroutine init
 
-!> Calculate a 1D PLM reconstructions based on h(:) and u(:)
+!> Calculate a 1D MPLM_WA reconstruction based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
   class(MPLM_WA), intent(inout) :: this !< This reconstruction
   real,           intent(in)    :: h(*) !< Grid spacing (thickness) [typically H]
@@ -80,7 +78,6 @@ subroutine reconstruct(this, h, u)
   real :: slp(this%n) ! The PLM slopes (difference across cell) [A]
   real :: mslp(this%n) ! The monotonized PLM slopes [A]
   integer :: k, n
-  real :: u_tmp, u_min, u_max ! Working values of cells [A]
 
   n = this%n
 
@@ -94,7 +91,7 @@ subroutine reconstruct(this, h, u)
     slp(k) = PLM_slope_wa(h(k-1), h(k), h(k+1), this%h_neglect, u(k-1), u(k), u(k+1))
   enddo ! end loop on interior cells
 
-  ! Boundary cells use PCM. Extrapolation is handled after monotonization.
+  ! Boundary cells use PCM.
   slp(1) = 0.
   slp(n) = 0.
 
@@ -109,16 +106,9 @@ subroutine reconstruct(this, h, u)
   this%ul(1) = u(1)
   this%ur(1) = u(1)
   do k = 2, n-1
-    u_tmp = u(k-1) + 0.5 * mslp(k-1) ! Right edge value of cell k-1
-    u_min = min( u(k), u_tmp )
-    u_max = max( u(k), u_tmp )
-    u_tmp = u(k) - 0.5 * mslp(k) ! Left edge value of cell k
-    this%ul(k) = max( min( u_tmp, u_max), u_min ) ! Bounded to handle roundoff
-    u_tmp = u(k+1) - 0.5 * mslp(k+1) ! Left edge value of cell k+1
-    u_min = min( u(k), u_tmp )
-    u_max = max( u(k), u_tmp )
-    u_tmp = u(k) + 0.5 * mslp(k) ! Right edge value of cell k
-    this%ur(k) = max( min( u_tmp, u_max), u_min ) ! Bounded to handle roundoff
+    ! The edges are bounded by the neighboring edges to correct round-off
+    call bounded_edges( u(k), 0.5 * mslp(k), ( u(k-1) + ( 0.5 * mslp(k-1) ) ), &
+                        ( u(k+1) - ( 0.5 * mslp(k+1) ) ), this%ul(k), this%ur(k) )
   enddo
   this%ul(n) = u(n)
   this%ur(n) = u(n)
@@ -142,11 +132,12 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
   real :: u_min, u_max ! Minimum and maximum value across cell [A]
 
   ! Side differences
-  sigma_r = u_r - u_c
-  sigma_l = u_c - u_l
+  sigma_r = ( u_r - u_c )
+  sigma_l = ( u_c - u_l )
 
   ! Quasi-second order difference
-  sigma_c = 2.0 * ( u_r - u_l ) * ( h_c / ( h_l + 2.0*h_c + h_r + h_neglect) )
+  ! The sum of thicknesses is ordered so that it is unchanged by reflection, which exchanges h_l and h_r
+  sigma_c = ( ( 2.0 * ( u_r - u_l ) ) * ( h_c * ( 1.0 / max( ( 2.0*h_c ) + ( h_l + h_r ), h_neglect ) ) ) )
 
   ! Limit slope so that reconstructions are bounded by neighbors
   u_min = min( u_l, u_c, u_r )
@@ -156,14 +147,14 @@ real elemental pure function PLM_slope_wa(h_l, h_c, h_r, h_neglect, u_l, u_c, u_
     ! two cell averages spanning the edge.
     PLM_slope_wa = sign( min( abs(sigma_c), 2.*min( u_c - u_min, u_max - u_c ) ), sigma_c )
   else
-    ! Extrema in the mean values require a PCM reconstruction avoid generating
+    ! Extrema in the mean values require a PCM reconstruction to avoid generating
     ! larger extreme values.
     PLM_slope_wa = 0.0
   endif
 
 end function PLM_slope_wa
 
-!> Returns a limited PLM slope following Colella and Woodward 1984, in the same
+!> Returns a monotonized PLM slope following White and Adcroft, 2008, in the same
 !! arbitrary units as the input values [A].
 real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   real, intent(in) :: u_l !< Value of left cell in arbitrary units [A]
@@ -173,28 +164,28 @@ real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
   real, intent(in) :: s_c !< PLM slope of center cell [A]
   real, intent(in) :: s_r !< PLM slope of right cell [A]
   ! Local variables
-  real :: neighbor_edge ! Edge value of nieghbor cell [A]
+  real :: neighbor_edge ! Edge value of neighbor cell [A]
   real :: this_edge ! Edge value of this cell [A]
   real :: slp ! Magnitude of PLM central slope [A]
 
-  ! Comparison are made assuming +ve slopes
+  ! Comparisons are made assuming +ve slopes
   slp = abs(s_c)
 
   ! Check that left edge is between right edge of cell to the left and this cell mean
-  neighbor_edge = u_l + 0.5 * s_l
-  this_edge = u_c - 0.5 * s_c
+  neighbor_edge = ( u_l + ( 0.5 * s_l ) )
+  this_edge = ( u_c - ( 0.5 * s_c ) )
   if ( ( this_edge - neighbor_edge ) * ( u_c - this_edge ) < 0. ) then
     ! Using the midpoint works because the neighbor is similarly adjusted
-    this_edge = 0.5 * ( this_edge + neighbor_edge )
+    this_edge = ( 0.5 * ( this_edge + neighbor_edge ) )
     slp = min( slp, abs( this_edge - u_c ) * 2. )
   endif
 
   ! Check that right edge is between left edge of cell to the right and this cell mean
-  neighbor_edge = u_r - 0.5 * s_r
-  this_edge = u_c + 0.5 * s_c
+  neighbor_edge = ( u_r - ( 0.5 * s_r ) )
+  this_edge = ( u_c + ( 0.5 * s_c ) )
   if ( ( this_edge - u_c ) * ( neighbor_edge - this_edge ) < 0. ) then
     ! Using the midpoint works because the neighbor is similarly adjusted
-    this_edge = 0.5 * ( this_edge + neighbor_edge )
+    this_edge = ( 0.5 * ( this_edge + neighbor_edge ) )
     slp = min( slp, abs( this_edge - u_c ) * 2. )
   endif
 
@@ -202,7 +193,7 @@ real elemental pure function PLM_monotonized_slope(u_l, u_c, u_r, s_l, s_c, s_r)
 
 end function PLM_monotonized_slope
 
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs MPLM_WA reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(MPLM_WA), intent(inout) :: this    !< This reconstruction
   logical,        intent(in)    :: verbose !< True, if verbose
@@ -212,6 +203,8 @@ logical function unit_tests(this, verbose, stdout, stderr)
   real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
   real, allocatable :: ull(:), urr(:) ! test values [A]
   real :: u5(5), um5(5) ! cell means and reconstructed cell averages for the conservation test [A]
+  real :: h7(7), u7(7) ! Thicknesses [H] and cell means [A] of a polynomial on a non-uniform grid
+  real :: ul7(7), ur7(7) ! Edge values of the polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -245,7 +238,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(3, ur, (/0.,2.,0./), 'dfdx on right edge')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -261,11 +254,32 @@ logical function unit_tests(this, verbose, stdout, stderr)
   enddo
   call test%real_arr(5, um5, u5, 'Cell averages equal cell means', robits=4)
 
+  call this%destroy()
+  ! A straight line, f(z) = 1 + 2 z, is reproduced on a non-uniform grid, except in the boundary cells
+  h7 = (/ 1., 2., 0.5, 1.5, 1., 0.75, 1.25 /)
+  call this%polynomial_column( h7, 8., (/1.,2./), u7, ul7, ur7 )
+  call this%init(7)
+  call this%reconstruct( h7, u7 )
+  call test%real_arr(5, (/ (this%f(k, 0.), k=2,6) /), ul7(2:6), 'Linear left edges, non-uniform grid')
+  call test%real_arr(5, (/ (this%f(k, 1.), k=2,6) /), ur7(2:6), 'Linear right edges, non-uniform grid')
+  call this%destroy()
+
   unit_tests = test%summarize('MPLM_WA:unit_tests')
 
 end function unit_tests
 
 !> \namespace recon1d_mplm_wa
 !!
+!! The slope before limiting is that of White and Adcroft, 2008 \cite white2008,
+!! \f[
+!!   \delta u_k = \frac{2 h_k}{2 h_k + h_{k-1} + h_{k+1}} \left( \bar{u}_{k+1} - \bar{u}_{k-1} \right) ,
+!! \f]
+!! which is limited as in \ref recon1d_plm_cw, giving \f$ \Delta u^{(1)}_k \f$, with PCM in the first and
+!! last cells. The slopes are then monotonized across the edges: if the left edge value of cell k,
+!! \f$ \bar{u}_k - \Delta u^{(1)}_k/2 \f$, is not between the right edge value of cell k-1,
+!! \f$ \bar{u}_{k-1} + \Delta u^{(1)}_{k-1}/2 \f$, and \f$ \bar{u}_k \f$, the magnitude of the slope
+!! is reduced to at most twice the distance from \f$ \bar{u}_k \f$ to the mean of those two edge
+!! values, and likewise at the right edge. Both cells that share an edge are adjusted towards the
+!! same value, so the reconstruction is monotonic across the column.
 
 end module Recon1d_MPLM_WA

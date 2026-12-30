@@ -4,19 +4,21 @@
 
 !> Piecewise Linear Method 1D reconstruction ported from "hybgen" module in Hycom.
 !!
-!! This implementation of PLM follows Colella and Woodward, 1984, with cells resorting to PCM for
-!! extrema including first and last cells in column. The cell-wise reconstructions are limited so
-!! that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
+!! This implementation of PLM uses the hybgen estimate of the slope, h_c / ( h_c + (h_l + h_r)/2 ) * (u_r - u_l),
+!! which equals the second order slope of Colella and Woodward, 1984, only for uniform resolution.
+!! Cells resort to PCM for extrema including first and last cells in column. The cell-wise reconstructions are
+!! limited so that the edge values (which are also the extrema in a cell) are bounded by the neighbors. The
 !! limiter yields monotonicity for the CFL<1 transport problem where parts of a cell can only move
 !! to a neighboring cell, but does not yield monotonic profiles for the general remapping problem.
 !! The first and last cells are always limited to PCM.
 !!
 !! The mom_hybgen_remap.hybgen_plm_coefs() function calculates PLM coefficients numerically
-!! equiavalent to the recon1d_plm_hybgen module (this implementation).
+!! equivalent to the recon1d_plm_hybgen module (this implementation).
 module Recon1d_PLM_hybgen
 
 use numerical_testing_type, only : testing
-use Recon1d_PLM, only : PLM
+use Recon1d_PLM, only : bounded_edges
+use Recon1d_PLM_CW, only : PLM_CW
 
 implicit none ; private
 
@@ -27,76 +29,34 @@ public PLM_hybgen
 !! This implementation is a refactor of hybgen_plm_coefs() from mom_hybgen_remap.
 !!
 !! The source for the methods ultimately used by this class are:
-!! - init()                    *locally defined
+!! - init()                 -> recon1d_plm_cw.init()
 !! - reconstruct()             *locally defined
-!! - average()                 *locally defined
-!! - f()                       *locally defined
-!! - dfdx()                    *locally defined
-!! - x()                    -> recon1d_plm_cw.x()
+!! - average()            -> recon1d_plm.average()
+!! - f()                  -> recon1d_plm.f()
+!! - dfdx()               -> recon1d_plm.dfdx()
+!! - x()                    -> recon1d_plm.x()
 !! - check_reconstruction() -> recon1d_plm.check_reconstruction()
 !! - unit_tests()              *locally defined
-!! - destroy()                 *locally defined
-!! - set_PCM_cells()           *locally defined
+!! - destroy()              -> recon1d_plm.destroy()
+!! - set_PCM_cells()        -> recon1d_plm.set_PCM_cells()
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
-!! - init_parent()          -> init()
+!! - min_cells()            -> recon1d_type.one_cell()
+!! - init_parent()          -> recon1d_plm_cw.init()
 !! - reconstruct_parent()   -> reconstruct()
-type, extends (PLM) :: PLM_hybgen
+type, extends (PLM_CW) :: PLM_hybgen
 
 contains
-  !> Implementation of the PLM_hybgen initialization
-  procedure :: init => init
   !> Implementation of the PLM_hybgen reconstruction
   procedure :: reconstruct => reconstruct
-  !> Implementation of the PLM_hybgen average over an interval [A]
-  procedure :: average => average
-  !> Implementation of evaluating the PLM_hybgen reconstruction at a point [A]
-  procedure :: f => f
-  !> Implementation of the derivative of the PLM_hybgen reconstruction at a point [A]
-  procedure :: dfdx => dfdx
-  !> Implementation of deallocation for PLM_hybgen
-  procedure :: destroy => destroy
-  !> Implementation of setting PCM in indicated cells of the PLM_hybgen reconstruction
-  procedure :: set_PCM_cells => set_PCM_cells
   !> Implementation of unit tests for the PLM_hybgen reconstruction
   procedure :: unit_tests => unit_tests
 
-  !> Duplicate interface to init()
-  procedure :: init_parent => init
   !> Duplicate interface to reconstruct()
   procedure :: reconstruct_parent => reconstruct
 
 end type PLM_hybgen
 
 contains
-
-!> Initialize a 1D PLM reconstruction for n cells
-subroutine init(this, n, h_neglect, check)
-  class(PLM_hybgen),     intent(out) :: this      !< This reconstruction
-  integer,           intent(in)  :: n         !< Number of cells in this column
-  real, optional,    intent(in)  :: h_neglect !< A negligibly small width used in cell reconstructions [H]
-  logical, optional, intent(in)  :: check     !< If true, enable some consistency checking
-
-  this%n = n
-
-  allocate( this%u_mean(n) )
-  allocate( this%ul(n) )
-  allocate( this%ur(n) )
-
-  this%h_neglect = tiny( this%u_mean(1) )
-  if (present(h_neglect)) this%h_neglect = h_neglect
-  this%check = .false.
-  if (present(check)) this%check = check
-
-  this%is_initialized = .true.
-
-  ! Not checked because the random-column consistency test (formerly in MOM_remapping) failed
-  ! with Intel/2023.2.0 on gaea at iter=84 and iter=161
-  this%check_edges_bounded = .false.
-
-  ! PLM is not globally monotonic, so the edge values are not ordered across edges
-  this%check_edges_ordered = .false.
-
-end subroutine init
 
 !> Calculate a 1D PLM reconstructions based on h(:) and u(:)
 subroutine reconstruct(this, h, u)
@@ -110,7 +70,6 @@ subroutine reconstruct(this, h, u)
   real :: u_min, u_max ! Minimum and maximum value across cell [A]
   real :: u_l, u_r, u_c ! Left, right, and center values [A]
   real :: h_l, h_c, h_r ! Thickness of left, center and right cells [H]
-  real :: h_c0 ! Thickness of center with h_neglect added [H]
   integer :: k, n
 
   n = this%n
@@ -131,26 +90,20 @@ subroutine reconstruct(this, h, u)
     u_r = u(k+1)
 
     ! Side differences
-    sigma_r = u_r - u_c
-    sigma_l = u_c - u_l
+    sigma_r = ( u_r - u_c )
+    sigma_l = ( u_c - u_l )
 
     h_l = h(k-1)
     h_c = h(k)
     h_r = h(k+1)
-    ! Avoids division by zero
-    h_c0 = h_c + this%h_neglect
 
-    ! This is the second order slope given by equation 1.7 of
-    ! Piecewise Parabolic Method, Colella and Woodward (1984),
-    ! http://dx.doi.org/10.1016/0021-991(84)90143-8.
-    ! For uniform resolution it simplifies to ( u_r - u_l )/2 .
-    sigma_c = ( h_c / ( h_c0 + ( h_l + h_r ) ) ) * ( &
-                  ( 2.*h_l + h_c ) / ( h_r + h_c0 ) * sigma_r &
-                + ( 2.*h_r + h_c ) / ( h_l + h_c0 ) * sigma_l )
+    ! The hybgen slope. For uniform resolution it simplifies to ( u_r - u_l )/2, the same as
+    ! the second order slope given by equation 1.7 of Piecewise Parabolic Method, Colella and
+    ! Woodward (1984), http://dx.doi.org/10.1016/0021-9991(84)90143-8.
     if (h_c <= this%h_neglect) then
       sigma_c = 0.
     else
-      sigma_c = ( h_c / ( h_c + 0.5 * ( h_l + h_r ) ) ) * ( u_r - u_l )
+      sigma_c = ( ( h_c * ( 1.0 / ( h_c + ( 0.5 * ( h_l + h_r ) ) ) ) ) * ( u_r - u_l ) )
     endif
 
     ! Limit slope so that reconstructions are bounded by neighbors
@@ -160,25 +113,15 @@ subroutine reconstruct(this, h, u)
     if ( (sigma_l * sigma_r) > 0.0 ) then
       ! This limits the slope so that the edge values are bounded by the two cell averages spanning the edge
       slp = sign( min( abs(sigma_c), 2.*min( u_c - u_min, u_max - u_c ) ), sigma_c )
-!     slp = sign( min( abs(sigma_c), 2. * abs(u_c - u_l), 2. * abs(u_r - u_c) ), sigma_c )
+      ! Since the cell means are monotonic here, this is the same as the limiter of hybgen_plm_coefs(),
+      !   min( |sigma_c|, 2 |u_c - u_l|, 2 |u_r - u_c| )
     else
       ! Extrema in the mean values require a PCM reconstruction
       slp = 0.0
     endif
 
-    ! Left edge
-    u_min = min( u_c, u_l )
-    u_max = max( u_c, u_l )
-    u_l = u_c - 0.5 * slp
-    this%ul(k) = max( min( u_l, u_max), u_min )
-    this%ul(k) = u_l
-
-    ! Right edge
-    u_min = min( u_c, u_r )
-    u_max = max( u_c, u_r )
-    u_r = u_c + 0.5 * slp
-    this%ur(k) = max( min( u_r, u_max), u_min )
-    this%ur(k) = u_r
+    ! Edge values are u_c -/+ slp/2, bounded by the neighboring means to correct round-off
+    call bounded_edges( u_c, 0.5 * slp, u_l, u_r, this%ul(k), this%ur(k) )
   enddo
 
   ! Boundary cells use PCM
@@ -187,86 +130,7 @@ subroutine reconstruct(this, h, u)
 
 end subroutine reconstruct
 
-!> Value of PLM_hybgen reconstruction at a point in cell k [A]
-real function f(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: u_a, u_b ! Two estimate of f [A]
-
-  du = this%ur(k) - this%ul(k)
-  xc = max( 0., min( 1., x ) )
-
-  ! This expression for u_a can overshoot u_r but is good for x<<1
-  u_a = this%ul(k) + du * xc
-  ! This expression for u_b can overshoot u_l but is good for 1-x<<1
-  u_b = this%ur(k) + du * ( xc - 1. )
-
-  ! Since u_a and u_b are both bounded, this will perserve uniformity
-  f = 0.5 * ( u_a + u_b )
-
-end function f
-
-!> Derivative of PLM_hybgen reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: x    !< Non-dimensional position within element [nondim]
-
-  dfdx = this%ur(k) - this%ul(k)
-
-end function dfdx
-
-!> Average between xa and xb for cell k of a 1D PLM reconstruction [A]
-real function average(this, k, xa, xb)
-  class(PLM_hybgen), intent(in) :: this !< This reconstruction
-  integer,       intent(in) :: k    !< Cell number
-  real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
-  real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xmab ! Mid-point between xa and xb (0 to 1) [nondim]
-  real :: u_a, u_b ! Two estimates of the average [A]
-
-  ! Mid-point between xa and xb
-  xmab = 0.5 * ( xa + xb )
-
-  ! This expression for u_a can overshoot u_r but is good for xmab<<1
-  u_a = this%ul(k) + ( this%ur(k) - this%ul(k) ) * xmab
-  ! This expression for u_b can overshoot u_l but is good for 1-xmab<<1
-  u_b = this%ur(k) + ( this%ul(k) - this%ur(k) ) * ( 1. - xmab )
-
-  ! Since u_a and u_b are both bounded, this preserves uniformity. Using both expressions
-  ! equally makes the average reflection symmetric.
-  average = 0.5 * ( u_a + u_b )
-
-end function average
-
-!> Deallocate the PLM reconstruction
-subroutine destroy(this)
-  class(PLM_hybgen), intent(inout) :: this !< This reconstruction
-
-  deallocate( this%u_mean, this%ul, this%ur )
-
-end subroutine destroy
-
-!> Replace the reconstruction with PCM in the cells where PCM_cell is true
-subroutine set_PCM_cells(this, PCM_cell)
-  class(PLM_hybgen), intent(inout) :: this        !< This reconstruction
-  logical,           intent(in)    :: PCM_cell(*) !< If true, use PCM in this cell
-  ! Local variables
-  integer :: k
-
-  do k = 1, this%n
-    if (PCM_cell(k)) then
-      this%ul(k) = this%u_mean(k)
-      this%ur(k) = this%u_mean(k)
-    endif
-  enddo
-
-end subroutine set_PCM_cells
-
-!> Runs PLM reconstruction unit tests and returns True for any fails, False otherwise
+!> Runs PLM_hybgen reconstruction unit tests and returns True for any fails, False otherwise
 logical function unit_tests(this, verbose, stdout, stderr)
   class(PLM_hybgen), intent(inout) :: this    !< This reconstruction
   logical,       intent(in)    :: verbose !< True, if verbose
@@ -275,6 +139,8 @@ logical function unit_tests(this, verbose, stdout, stderr)
   ! Local variables
   real, allocatable :: ul(:), ur(:), um(:) ! test values [A]
   real, allocatable :: ull(:), urr(:) ! test values [A]
+  real :: h7(7), u7(7) ! Thicknesses [H] and cell means [A] of a polynomial on a non-uniform grid
+  real :: ul7(7), ur7(7) ! Edge values of the polynomial [A]
   type(testing) :: test ! convenience functions
   integer :: k
 
@@ -318,7 +184,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_scalar( this%x(3,7.), 1., 'f-1(3,7)=1')
 
   do k = 1, 3
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(3, um, (/1.,3.25,5./), 'Return interval average')
 
@@ -328,12 +194,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
   allocate( um(4), ul(4), ur(4) )
   call this%init(4)
 
-  ! These values lead to non-monotonic reconstuctions which are
+  ! These values lead to non-monotonic reconstructions which are
   ! valid for transport problems but not always appropriate for
   ! remapping to arbitrary resolution grids.
-  ! The O(h^2) slopes are -, 2, 2, - and the limited
-  ! slopes are 0, 1, 1, 0 so the everywhere the reconstructions
-  ! are bounded by neighbors but ur(2) and ul(3) are out-of-order.
+  ! The unlimited slopes are -, 2, 2, - and the limited
+  ! slopes are 0, 2, 2, 0 so everywhere the reconstructions
+  ! are bounded by neighbors but ur(2)=4 and ul(3)=3 are out-of-order.
   call this%reconstruct( (/1.,1.,1.,1./), (/0.,3.,4.,7./) )
   do k = 1, 4
     ul(k) = this%f(k, 0.)
@@ -344,11 +210,30 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   deallocate( um, ul, ur )
 
+  ! A straight line, f(z) = 1 + 2 z, is reproduced on a non-uniform grid, except in the boundary cells
+  h7 = (/ 1., 2., 0.5, 1.5, 1., 0.75, 1.25 /)
+  call this%polynomial_column( h7, 8., (/1.,2./), u7, ul7, ur7 )
+  call this%init(7)
+  call this%reconstruct( h7, u7 )
+  call test%real_arr(5, (/ (this%f(k, 0.), k=2,6) /), ul7(2:6), 'Linear left edges, non-uniform grid')
+  call test%real_arr(5, (/ (this%f(k, 1.), k=2,6) /), ur7(2:6), 'Linear right edges, non-uniform grid')
+  call this%destroy()
+
   unit_tests = test%summarize('PLM_hybgen:unit_tests')
 
 end function unit_tests
 
 !> \namespace recon1d_plm_hybgen
 !!
+!! The slope before limiting is that of
+!! [hybgen_plm_coefs()](\ref mom_hybgen_remap::hybgen_plm_coefs),
+!! \f[
+!!   \delta u_k = \frac{h_k}{h_k + (h_{k-1} + h_{k+1})/2} \left( \bar{u}_{k+1} - \bar{u}_{k-1} \right) ,
+!! \f]
+!! which equals the slope of Colella and Woodward, 1984, only for uniform thicknesses, and is zero
+!! in a vanished cell, \f$ h_k \le h_{neglect} \f$. It is limited as in \ref recon1d_plm_cw, which
+!! in the cells where the limiter applies is the same as the limiter of
+!! [hybgen_plm_coefs()](\ref mom_hybgen_remap::hybgen_plm_coefs). The first and last cells use
+!! PCM. As in \ref recon1d_plm_cw, the reconstruction is not monotonic across the column.
 
 end module Recon1d_PLM_hybgen

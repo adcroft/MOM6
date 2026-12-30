@@ -10,10 +10,17 @@
 !! of first estimating the fourth-order accurate edge values.
 !! This uses numerical expressions refactored at the beginning of 2019.
 !! The first and last cells are always limited to PCM.
+!!
+!! This reproduces the OM4-era PPM_H4 scheme (without boundary extrapolation) with an answer date
+!! of 20190101 or later. It requires at least four cells (see min_cells()); new_recon1d() uses
+!! MPLM_WA_poly for shorter columns, as build_reconstructions_1d() falls back to PCM or PLM.
+!!
+!! It extends recon1d_ppm_h4::ppm_h4, the version of this scheme that has all the tested properties,
+!! but replaces all of its methods so as to reproduce the OM4-era scheme.
 module Recon1d_PPM_H4_2019
 
 use numerical_testing_type, only : testing
-use Recon1d_PPM, only : PPM
+use Recon1d_PPM_H4, only : PPM_H4
 use PPM_functions, only : PPM_reconstruction
 use regrid_edge_values, only : edge_values_explicit_h4
 
@@ -28,7 +35,8 @@ public PPM_H4_2019
 !! - reconstruct()             *locally defined
 !! - average()                 *locally defined
 !! - f()                       *locally defined
-!! - dfdx()                    *locally defined
+!! - dfdx()                 -> recon1d_ppm.dfdx()
+!! - x()                    -> recon1d_type.x()
 !! - check_reconstruction() -> recon1d_ppm.check_reconstruction()
 !! - unit_tests()              *locally defined
 !! - destroy()                 *locally defined
@@ -36,7 +44,8 @@ public PPM_H4_2019
 !! - remap_to_sub_grid()    -> recon1d_type.remap_to_sub_grid()
 !! - init_parent()          -> init()
 !! - reconstruct_parent()   -> reconstruct()
-type, extends (PPM) :: PPM_H4_2019
+!! - min_cells()               *locally defined (four_cells)
+type, extends (PPM_H4) :: PPM_H4_2019
 
 contains
   !> Implementation of the PPM_H4_2019 initialization
@@ -47,8 +56,6 @@ contains
   procedure :: average => average
   !> Implementation of evaluating the PPM_H4_2019 reconstruction at a point [A]
   procedure :: f => f
-  !> Implementation of the derivative of the PPM_H4_2019 reconstruction at a point [A]
-  procedure :: dfdx => dfdx
   !> Implementation of deallocation for PPM_H4_2019
   procedure :: destroy => destroy
   !> Implementation of setting PCM in indicated cells of the PPM_H4_2019 reconstruction
@@ -96,6 +103,15 @@ subroutine init(this, n, h_neglect, check)
   ! Not reflection symmetric because, to reproduce PPM_H4, f() at x=1/2, and
   ! average() over intervals centered on x=1/2, use the form based on the right edge value
   this%claims_reflection = .false.
+  ! To reproduce PPM_H4, average() is evaluated from the edge values for all intervals, so the
+  ! average over a whole cell is the cell mean only to round-off
+  this%claims_exact_mean = .false.
+  ! To reproduce PPM_H4, average() is evaluated from the edge values for all intervals, so the
+  ! averages over consecutive intervals can be out of order by round-off
+  this%claims_monotonic_averages = .false.
+  ! The limiter of PPM_H4 compares different expressions from those in check_reconstruction(), so an
+  ! extremum can be within a cell by round-off
+  this%check_cell_interiors = .false.
 
   this%is_initialized = .true.
 
@@ -141,8 +157,8 @@ real function f(this, k, x)
   real,               intent(in) :: x    !< Non-dimensional position within element [nondim]
   real :: xc ! Bounded version of x [nondim]
   real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-  real :: u_a, u_b ! Two estimate of f [A]
+  real :: a6 ! Colella and Woodward curvature parameter [A]
+  real :: u_a, u_b ! Two estimates of f [A]
   real :: lmx ! 1 - x [nondim]
   real :: wb ! Weight based on x [nondim]
 
@@ -157,27 +173,10 @@ real function f(this, k, x)
   u_b = this%ur(k) + lmx * ( - du + a6 * xc )
 
   ! Since u_a and u_b are both side-bounded, using weights=0 or 1 will preserve uniformity
-  wb = 0.5 + sign(0.5, xc - 0.5 ) ! = 1 @ x=0, = 0 @ x=1
+  wb = 0.5 + sign(0.5, xc - 0.5 ) ! = 0 for x<1/2, = 1 for x>=1/2
   f = ( ( 1. - wb ) * u_a ) + ( wb * u_b )
 
 end function f
-
-!> Derivative of PPM_H4_2019 reconstruction at a point in cell k [A]
-real function dfdx(this, k, x)
-  class(PPM_H4_2019), intent(in) :: this !< This reconstruction
-  integer,            intent(in) :: k    !< Cell number
-  real,               intent(in) :: x    !< Non-dimensional position within element [nondim]
-  real :: xc ! Bounded version of x [nondim]
-  real :: du ! Difference across cell [A]
-  real :: a6 ! Collela and Woordward curvature parameter [A]
-
-  du = this%ur(k) - this%ul(k)
-  a6 = 3.0 * ( ( this%u_mean(k) - this%ul(k) ) + ( this%u_mean(k) - this%ur(k) ) )
-  xc = max( 0., min( 1., x ) )
-
-  dfdx = du + a6 * ( 2.0 * xc - 1.0 )
-
-end function dfdx
 
 !> Average between xa and xb for cell k of a 1D PPM reconstruction [A]
 real function average(this, k, xa, xb)
@@ -185,7 +184,7 @@ real function average(this, k, xa, xb)
   integer,       intent(in) :: k    !< Cell number
   real,          intent(in) :: xa   !< Start of averaging interval on element (0 to 1) [nondim]
   real,          intent(in) :: xb   !< End of averaging interval on element (0 to 1) [nondim]
-  real :: xapxb                 ! A sum of fracional positions [nondim]
+  real :: xapxb                 ! A sum of fractional positions [nondim]
   real :: mx, Ya, Yb, my        ! Various fractional positions [nondim]
   real :: u_a, u_b ! Values at xa and xb [A]
   real :: xa2pxb2,  xa2b2ab, Ya2b2ab  ! Sums of squared fractional positions [nondim]
@@ -290,12 +289,12 @@ logical function unit_tests(this, verbose, stdout, stderr)
     um(k) = this%dfdx(k, 0.5)
     ur(k) = this%dfdx(k, 1.)
   enddo
-  call test%real_arr(5, ul, (/0.,2.,2.,2.,0./), 'dfdx on left edge', robits=3)
+  call test%real_arr(5, ul, (/0.,2.,2.,2.,0./), 'dfdx on left edge', robits=6)
   call test%real_arr(5, um, (/0.,2.,2.,2.,0./), 'dfdx in center', robits=2)
-  call test%real_arr(5, ur, (/0.,2.,2.,2.,0./), 'dfdx on right edge', robits=6)
+  call test%real_arr(5, ur, (/0.,2.,2.,2.,0./), 'dfdx on right edge', robits=3)
 
   do k = 1, 5
-    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.25 to 0.75 in each cell
+    um(k) = this%average(k, 0.5, 0.75) ! Average from x=0.5 to 0.75 in each cell
   enddo
   call test%real_arr(5, um, (/1.,3.25,5.25,7.25,9./), 'Return interval average')
 
@@ -303,7 +302,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   ! x = 3 i   i=0 at origin
   ! f(x) = x^2 / 3   = 3 i^2
-  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ]    i=1,2,3,4,5
+  ! f[i] = [ ( 3 i )^3 - ( 3 i - 3 )^3 ] / 27    i=1,2,3,4,5
   ! means:   1, 7, 19, 37, 61
   ! edges:  0, 3, 12, 27, 48, 75
   call this%reconstruct( (/3.,3.,3.,3.,3./), (/1.,7.,19.,37.,61./) )
@@ -315,6 +314,18 @@ logical function unit_tests(this, verbose, stdout, stderr)
   call test%real_arr(5, ul, (/1.,3.,12.,27.,61./), 'Return left edge', robits=6)
   call test%real_arr(5, ur, (/1.,12.,27.,48.,61./), 'Return right edge', robits=3)
 
+  ! df/dx = 2 x / 3 = 2 i, so the slope in cell k, in units of the non-dimensional position, is
+  ! 6 (k-1) on the left edge, 6 (k-1/2) in the center and 6 k on the right edge
+  ! The tolerances allow for the round-off of the edge values, which depends on the compiler
+  do k = 1, 5
+    ul(k) = this%dfdx(k, 0.)
+    um(k) = this%dfdx(k, 0.5)
+    ur(k) = this%dfdx(k, 1.)
+  enddo
+  call test%real_arr(5, ul, (/0.,6.,12.,18.,0./), 'dfdx of parabola on left edge', robits=10)
+  call test%real_arr(5, um, (/0.,9.,15.,21.,0./), 'dfdx of parabola in center', robits=4)
+  call test%real_arr(5, ur, (/0.,12.,18.,24.,0./), 'dfdx of parabola on right edge', robits=12)
+
   call this%destroy()
   deallocate( um, ul, ur, ull, urr )
 
@@ -322,7 +333,7 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
 end function unit_tests
 
-!> \namespace recon1d_ppm_c4_2019
+!> \namespace recon1d_ppm_h4_2019
 !!
 
 end module Recon1d_PPM_H4_2019

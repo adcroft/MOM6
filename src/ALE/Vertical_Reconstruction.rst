@@ -460,7 +460,7 @@ An empty cell means that the property does not apply or has not been tested, whi
    * - C_PPM_HYBGEN_V1
      - Edge values
      - Yes
-     - Yes
+     - No
      - Yes
      - Pass
      - No
@@ -480,7 +480,7 @@ An empty cell means that the property does not apply or has not been tested, whi
    * - C_PPM_H4_2018
      - Edge values
      - Yes
-     - Yes
+     - No
      - Yes
      - Pass
      - No
@@ -490,7 +490,7 @@ An empty cell means that the property does not apply or has not been tested, whi
    * - C_PPM_H4_2019
      - Edge values
      - Yes
-     - Yes
+     - No
      - Yes
      - Pass
      - No

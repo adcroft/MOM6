@@ -27,6 +27,8 @@ type, abstract, extends (Recon1d) :: PPM
   real, allocatable :: ul(:) !< Left edge value [A]
   real, allocatable :: ur(:) !< Right edge value [A]
 
+  logical :: check_cell_interiors = .true. !< True if there is no extremum within a cell, i.e. the
+                                          !! parabola is monotonic within the cell
   logical :: check_edges_bounded = .true. !< True if each edge value is bounded by the means of
                                           !! the two cells sharing the edge
   logical :: check_edges_ordered = .true. !< True if the cell mean, the edge value and the
@@ -283,13 +285,22 @@ end subroutine set_PCM_cells
 
 !> Checks the PPM reconstruction for consistency and returns True if a check fails, False otherwise
 !!
-!! The cell means must equal u. Each cell must be monotonic, i.e. have no interior extremum.
-!! The other checks are applied as selected by the check_* flags.
+!! The cell means must equal u, and must be between the edge values. The other checks are applied as
+!! selected by the check_* flags.
+!!
+!! If the cell mean is between the edge values, there is no extremum within the cell if the mean is no
+!! more than twice as far from one edge value as from the other. This is the condition in the limiter of
+!! Colella and Woodward, 1984 \cite colella1984, which otherwise resets the further edge value so
+!! that the extremum is at the other edge. A reset edge value might not quite satisfy the condition,
+!! because it is rounded, so the value that the limiter gives, bitwise, is also accepted. There is no
+!! other allowance for round-off.
 logical function check_reconstruction(this, h, u)
   class(PPM), intent(in) :: this !< This reconstruction
   real,       intent(in) :: h(*) !< Grid spacing (thickness) [typically H]
   real,       intent(in) :: u(*) !< Cell mean values [A]
   ! Local variables
+  real :: d_L ! The change from the left edge value to the cell mean, u - ul [A]
+  real :: d_R ! The change from the cell mean to the right edge value, ur - u [A]
   integer :: k, k1, kn
 
   check_reconstruction = .false.
@@ -305,10 +316,25 @@ logical function check_reconstruction(this, h, u)
     k1 = 2 ; kn = this%n - 1
   endif
 
-  ! If (u - ul) has the opposite sign from (ur - u), then this cell has an interior extremum
+  ! Check the cell mean is between the edge values. Otherwise the cell has an interior extremum.
   do k = k1, kn
     if ( ( this%u_mean(k) - this%ul(k) ) * ( this%ur(k) - this%u_mean(k) ) < 0. ) check_reconstruction = .true.
   enddo
+
+  if (this%check_cell_interiors) then
+    ! Check there is no extremum within each cell when the cell mean is between the edge values
+    do k = k1, kn
+      d_L = ( this%u_mean(k) - this%ul(k) )
+      d_R = ( this%ur(k) - this%u_mean(k) )
+      if ( abs( d_L ) > 2. * abs( d_R ) ) then ! Extremum near the right edge
+        ! This is only due to rounding if ul is the value set by the limiter
+        if ( this%ul(k) /= ( this%u_mean(k) - ( 2. * d_R ) ) ) check_reconstruction = .true.
+      elseif ( abs( d_R ) > 2. * abs( d_L ) ) then ! Extremum near the left edge
+        ! This is only due to rounding if ur is the value set by the limiter
+        if ( this%ur(k) /= ( this%u_mean(k) + ( 2. * d_L ) ) ) check_reconstruction = .true.
+      endif
+    enddo
+  endif
 
   if (this%check_edges_bounded) then
     ! Check bounding of right edges, w.r.t. the cell means

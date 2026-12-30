@@ -303,6 +303,24 @@ logical function unit_tests(this, verbose, stdout, stderr)
 
   call this%destroy()
 
+  if (verbose) write(stdout,'(a)') 'PPM_CW:unit_tests testing check_reconstruction() for extrema within a cell'
+  ! Parabolas in a single cell, without the limiter
+  call this%init(1)
+  this%u_mean(1) = 2.
+  this%ul(1) = 1. ; this%ur(1) = 3.
+  call test%test( this%check_reconstruction((/1./), (/2./)), 'No extremum' )
+  this%ul(1) = 0. ; this%ur(1) = 3.
+  call test%test( this%check_reconstruction((/1./), (/2./)), 'Extremum at right edge' )
+  this%ul(1) = -0.5 ; this%ur(1) = 3.
+  call test%test( .not. this%check_reconstruction((/1./), (/2./)), 'Extremum near right edge' )
+  this%ul(1) = 1. ; this%ur(1) = 4.5
+  call test%test( .not. this%check_reconstruction((/1./), (/2./)), 'Extremum near left edge' )
+  this%ul(1) = 4.5 ; this%ur(1) = 1.
+  call test%test( .not. this%check_reconstruction((/1./), (/2./)), 'Extremum near right edge, decreasing' )
+  this%ul(1) = 3. ; this%ur(1) = 4.
+  call test%test( .not. this%check_reconstruction((/1./), (/2./)), 'Mean not between edge values' )
+  call this%destroy()
+
   if (verbose) write(stdout,'(a)') 'PPM_CW:unit_tests testing with cubic on a non-uniform grid'
   ! The edge values of a cubic, f(z) = 4 z^3, are reproduced on a non-uniform grid, except in the two
   ! cells at each end, because the slopes in the boundary cells, which are PCM, are zero

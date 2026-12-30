@@ -92,6 +92,9 @@ subroutine init(this, n, h_neglect, check)
   ! averages over consecutive intervals can be out of order by round-off, which is found with the
   ! extrapolation of EPPM_hybgen_v1, which extends this class
   this%claims_monotonic_averages = .false.
+  ! The limiter of PPM_HYBGEN compares different expressions from those in check_reconstruction(), so an
+  ! extremum can be within a cell by round-off
+  this%check_cell_interiors = .false.
 
 end subroutine init
 

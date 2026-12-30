@@ -109,6 +109,9 @@ subroutine init(this, n, h_neglect, check)
   ! To reproduce PPM_H4, average() is evaluated from the edge values for all intervals, so the
   ! averages over consecutive intervals can be out of order by round-off
   this%claims_monotonic_averages = .false.
+  ! The limiter of PPM_H4 compares different expressions from those in check_reconstruction(), so an
+  ! extremum can be within a cell by round-off
+  this%check_cell_interiors = .false.
 
   this%is_initialized = .true.
 

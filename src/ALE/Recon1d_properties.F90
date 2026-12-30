@@ -1098,7 +1098,13 @@ end function test_u_scaling
 !! - Consistency ([test_consistency()](\ref recon1d_properties::test_consistency)): the
 !!   check_reconstruction() of the class finds no fault, e.g. that the edge values are bounded by the
 !!   neighboring cell means. Which checks apply is declared by the check_* flags, described in
-!!   \ref recon1d_type.
+!!   \ref recon1d_type. For PPM, one of the checks is that there is no extremum within a cell, i.e.
+!!   \f$ df_k/dx \f$ does not change sign for \f$ 0 < x < 1 \f$. With the cell mean between the
+!!   edge values, this is the condition in the limiter of Colella and Woodward, 1984,
+!!   \f[ | \bar{u}_k - f_k(0) | \le 2 | f_k(1) - \bar{u}_k | , \qquad
+!!      | f_k(1) - \bar{u}_k | \le 2 | \bar{u}_k - f_k(0) | . \f]
+!!   This is specific to parabolas. A straight line has no extremum within a cell, and for polynomials of
+!!   higher order the condition is neither necessary nor sufficient.
 !!
 !! The claims of exact means and monotonic averages are together a statement that average() is
 !! evaluated so that round-off does not affect these properties. They are not both made by the
